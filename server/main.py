@@ -32514,7 +32514,12 @@ def _chatbots_set_listed(bot_id: str, key: str, chat_id: str, chat_ids: str, on:
 async def chatbots_people(bot_id: str, chat_id: str = Form(""), chat_ids: str = Form(""), on: str = Form("1")):
     """Cho phép (hoặc gỡ) người nhắn riêng cho bot: một người (`chat_id`) hoặc nhiều người một lần (`chat_ids`, danh
     sách JSON). Đôi của `/chatbots/{bot_id}/groups` cho audience `chon`."""
-    return _chatbots_set_listed(bot_id, "people", chat_id, chat_ids, on)
+    from ari_zalo_welcome import send_new_approvals
+    previous = chatbot_store.get_bot(bot_id)
+    result = _chatbots_set_listed(bot_id, "people", chat_id, chat_ids, on)
+    if isinstance(result, dict) and result.get("ok"):
+        await send_new_approvals(previous)
+    return result
 
 
 @app.post("/chatbots")
@@ -32620,6 +32625,7 @@ async def chatbots_update(bot_id: str, request: Request):
                               form["xac_nhan_ngoai_le"])
         if chan is not None:
             return chan
+    previous = chatbot_store.get_bot(bot_id) if "people" in form else None
     ok, err = chatbot_store.update_bot(bot_id, form)
     if not ok:
         # 404 CHỈ khi thật sự không có bot nào id đó; mọi lý do còn lại (xác nhận rủi ro, slug
@@ -32634,6 +32640,9 @@ async def chatbots_update(bot_id: str, request: Request):
         chatbot_runtime.start_bot(bot_id)
     if "reply_policy" in form:
         _rp_sau_khi_luu(bot_id)
+    if previous:
+        from ari_zalo_welcome import send_new_approvals
+        await send_new_approvals(previous)
     return {"ok": True}
 
 

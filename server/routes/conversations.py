@@ -1148,6 +1148,9 @@ def register(app, deps: ConversationsDeps):
                 _DEPS.drop_pending(bot_id, chat_id)
             except Exception:      # noqa: BLE001
                 pass
+        if bat and ctype == "private" and c.get("channel") == "zalo_personal":
+            from ari_zalo_welcome import send_new_approvals
+            await send_new_approvals(bot, chat_ids=[chat_id], account_id=inbox_state.raw_account(c))
         return {"ok": True, "conversation": _detail_with_state(conv_id)}
 
     @router.post("/conversations/{conv_id}/note")
