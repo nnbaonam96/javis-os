@@ -32487,7 +32487,7 @@ async def chatbots_zalo_labels(account_ids: str = "", bot_id: str = ""):
     return {"ok": True, "labels": names, "supported": supported}
 
 
-def _chatbots_set_listed(bot_id: str, key: str, chat_id: str, chat_ids: str, on: str):
+async def _chatbots_set_listed(bot_id: str, key: str, chat_id: str, chat_ids: str, on: str):
     """Shared body of `/chatbots/{bot_id}/groups` and `/people`: allow (or remove) ONE chat (`chat_id`) or MANY at once
     (`chat_ids`, a JSON list, from the ticked rows of the waiting list on the bot card). One write for the whole batch,
     then every id leaves the approval queue. The poller is not restarted: `_answer` re-reads the bot record every turn,
@@ -32507,6 +32507,9 @@ def _chatbots_set_listed(bot_id: str, key: str, chat_id: str, chat_ids: str, on:
     # that was ignored comes back to the queue by itself the next time someone calls the bot there.
     for cid in ids:
         chatbot_runtime.bo_nhom_cho(bot_id, cid)
+    if key == "people" and bat:
+        from ari_zalo_welcome import send_new_approvals
+        await send_new_approvals(bot, chat_ids=ids)
     return {"ok": True, key: (chatbot_store.get_bot(bot_id) or {}).get(key) or [], "done": len(ids)}
 
 
@@ -32514,12 +32517,7 @@ def _chatbots_set_listed(bot_id: str, key: str, chat_id: str, chat_ids: str, on:
 async def chatbots_people(bot_id: str, chat_id: str = Form(""), chat_ids: str = Form(""), on: str = Form("1")):
     """Cho phép (hoặc gỡ) người nhắn riêng cho bot: một người (`chat_id`) hoặc nhiều người một lần (`chat_ids`, danh
     sách JSON). Đôi của `/chatbots/{bot_id}/groups` cho audience `chon`."""
-    from ari_zalo_welcome import send_new_approvals
-    previous = chatbot_store.get_bot(bot_id)
-    result = _chatbots_set_listed(bot_id, "people", chat_id, chat_ids, on)
-    if isinstance(result, dict) and result.get("ok"):
-        await send_new_approvals(previous)
-    return result
+    return await _chatbots_set_listed(bot_id, "people", chat_id, chat_ids, on)
 
 
 @app.post("/chatbots")
@@ -32671,7 +32669,7 @@ async def chatbots_groups(bot_id: str, chat_id: str = Form(""), chat_ids: str = 
     id, mở dashboard, bấm Sửa, kéo xuống cuối form, dán vào ô textarea, Lưu. Bỏ sót một bước
     là bot im, và không có gì nói cho biết đã sót ở đâu.
     """
-    return _chatbots_set_listed(bot_id, "groups", chat_id, chat_ids, on)
+    return await _chatbots_set_listed(bot_id, "groups", chat_id, chat_ids, on)
 
 
 @app.get("/chatbots/{bot_id}/log")

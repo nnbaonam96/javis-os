@@ -99,8 +99,8 @@ check("both routes take chat_ids next to chat_id, and neither field is required 
       'async def chatbots_groups(bot_id: str, chat_id: str = Form(""), chat_ids: str = Form(""), on: str = Form("1")):' in _SRC
       and 'async def chatbots_people(bot_id: str, chat_id: str = Form(""), chat_ids: str = Form(""), on: str = Form("1")):' in _SRC)
 check("both routes share one body",
-      'return _chatbots_set_listed(bot_id, "groups", chat_id, chat_ids, on)' in _SRC
-      and 'return _chatbots_set_listed(bot_id, "people", chat_id, chat_ids, on)' in _SRC)
+      'return await _chatbots_set_listed(bot_id, "groups", chat_id, chat_ids, on)' in _SRC
+      and 'return await _chatbots_set_listed(bot_id, "people", chat_id, chat_ids, on)' in _SRC)
 body = _SRC[_SRC.index("def _chatbots_set_listed("):_SRC.index('@app.post("/chatbots/{bot_id}/people")')]
 check("the shared body parses the ids, writes once and answers 400 on a bad list",
       "chatbot_store.parse_chat_ids(chat_id, chat_ids)" in body
