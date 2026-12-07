@@ -1052,7 +1052,8 @@ class Transport:
                 return
         elif nhom:
             conn = zc.ket_noi_theo_id(self.conn_id) or {}
-            tag, rep = zc.nhan_dien_goi(self.conn_id, ev, (conn.get("label") or "",))
+            address_event = dict(ev, text=md0["group_anchor_text"]) if "group_anchor_text" in md0 else ev
+            tag, rep = zc.nhan_dien_goi(self.conn_id, address_event, (conn.get("label") or "",))
             meta["mentioned"], meta["reply_to_bot"] = tag, rep
             duoc_goi = tag or rep
             if chu_nhuong and not duoc_goi:

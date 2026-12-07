@@ -1115,7 +1115,8 @@ def _ghi_lo(conn: dict, tin: list, ten: dict) -> tuple:
                 _TAY[(conn["id"], ev["external_chat_id"])] = float(ev.get("created_at") or time.time())
                 # Chủ đã vào cuộc: mấy tin khách đang gom chờ là việc của chủ, không phải của bot. This holds even when
                 # the bot is set to yield 0 minutes: 0 means "do not go quiet", not "repeat what I just answered".
-                _GOM.pop((conn["id"], ev["external_chat_id"]), None)
+                for batch_key in [key for key in _GOM if key[:2] == (conn["id"], ev["external_chat_id"])]:
+                    _GOM.pop(batch_key, None)
                 bo_cho_chu(conn["id"], ev["external_chat_id"])
                 _note_staff_question(conn["id"], ev)
         elif _la_tieng_vong(conn["id"], ev["external_chat_id"], ev["text"], TIENG_VONG_TOI_THIEU):
@@ -1674,7 +1675,7 @@ def anh_rieng_gan_day(conn_id: str, thread: str, now: Optional[float] = None) ->
         return ()
     return v
 _VIEC: set = set()                  # giữ tham chiếu task đang chạy, kẻo bị thu gom giữa chừng
-_GOM: Dict[tuple, dict] = {}        # (conn_id, thread) -> {"evs": [...], "cuoi": ts}: chat riêng đang chờ khách nhắn xong
+_GOM: Dict[tuple, dict] = {}        # (connection, thread[, group sender]) -> messages waiting for a quiet gap
 _NONG: Dict[str, float] = {}        # conn_id -> giờ thấy tin khách chat riêng gần nhất (đọc dày, xem `_nhip_cua`)
 _SEQ: Dict[tuple, int] = {}         # (conn_id, thread) -> số tin khách chat riêng CÓ CHỮ đã thấy (xem "Câu trả lời đã cũ")
 _BO_DO: Dict[tuple, dict] = {}      # (conn_id, thread) -> {"texts": [...], "n": số lần bỏ, "luc": giờ}: tin khách của câu trả lời đã bỏ
@@ -2231,6 +2232,8 @@ def _giao_cho_bot(conn: dict, ev: dict) -> None:
     if ev.get("chat_type") == "private" and _cho_cua(tb, str(ev.get("external_chat_id") or "")) > 0:
         _xep_cho(cid, ev)
         return
+    if nhom and _queue_ari_group(tb, cid, ev):
+        return
     _chay(tb, ev)
 
 
@@ -2242,19 +2245,29 @@ def _cho_cua(tb: Any, thread: str) -> float:
     try:
         import chatbot_store
         cfg = (tb.cfg_fn() if getattr(tb, "cfg_fn", None) else None) or {}
-        return chatbot_store.quiet_wait_of(cfg, {"chat_type": "private", "chat_id": thread,
-                                                 "account_id": str(getattr(tb, "account_id", "") or "")},
-                                           default=CHO_KHACH_IM)
+        import ari_zalo_batching
+        meta = {"chat_type": "private", "chat_id": thread, "account_id": str(getattr(tb, "account_id", "") or "")}
+        wait = chatbot_store.quiet_wait_of(cfg, meta, default=CHO_KHACH_IM)
+        exception = chatbot_store.ngoai_le_cua(cfg, meta) or {}
+        return ari_zalo_batching.quiet_wait(cfg, wait, explicit=exception.get("cho_giay") is not None)
     except Exception:       # noqa: BLE001 - a broken bot record must not stop the read loop
         return CHO_KHACH_IM
 
 
 def _chay(tb: Any, ev: dict) -> None:
+    _run_bot_events(tb, [ev])
+
+
+def _run_bot_events(tb: Any, events: list) -> None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    t = loop.create_task(tb.xu_ly(ev))
+    async def deliver():
+        for event in events:
+            await tb.xu_ly(event)
+
+    t = loop.create_task(deliver())
     _VIEC.add(t)
     t.add_done_callback(_VIEC.discard)
 
@@ -2275,15 +2288,23 @@ def _chay(tb: Any, ev: dict) -> None:
 # chat riêng trong `NONG_GIAY` giây qua được đọc mỗi `NHIP_NHANH` giây (`_nhip_cua`). `zalo_get_messages`
 # đọc bộ đệm của tiến trình MCP trên máy, không hỏi máy chủ Zalo, và chỉ tài khoản đang nóng đọc dày.
 #
-# NHÓM không gom: ở nhóm mỗi tin còn đi qua nhận diện tag và bộ phán xử (nhớ ngữ cảnh theo từng tin,
-# đúng thứ tự giữa nhiều người), gộp tin của một người là đổi những thứ đó. Chế độ Tự đánh giá vẫn
-# chờ `NHUONG_GIAY` như cũ.
+# Nhóm mặc định đi từng tin. COO Ari gom riêng theo từng người gửi để giữ đúng danh tính và tin được trả lời.
 CHO_KHACH_IM = 5        # giây khách phải im ở chat riêng trước khi bot trả lời; 0 = giao từng tin ngay như trước 0.128.0
 MAX_GOM_TIN = 50        # trần số tin giữ cho một cuộc chat đang gom (người lạ dán cả trăm dòng thì không phình theo)
 MAX_FILE_GOP = 5        # trần số file một lượt gộp mang theo để tải (gửi cả chục file thì lấy mấy file cuối)
 
 
-def _xep_cho(conn_id: str, ev: dict, now: Optional[float] = None) -> None:
+def _queue_ari_group(tb: Any, conn_id: str, event: dict) -> bool:
+    import ari_zalo_batching
+    config = (tb.cfg_fn() if getattr(tb, "cfg_fn", None) else None) or {}
+    sender = ari_zalo_batching.group_sender(event) if ari_zalo_batching.enabled(config) else ""
+    if not sender or config.get("quiet_wait_s") == 0:
+        return False
+    _xep_cho(conn_id, event, sender=sender)
+    return True
+
+
+def _xep_cho(conn_id: str, ev: dict, now: Optional[float] = None, *, sender: str = "") -> None:
     """Đưa một tin khách chat riêng vào hàng chờ của cuộc chat đó."""
     now = time.time() if now is None else now
     # Giờ tin theo Zalo, nhưng không cho vượt giờ máy: đồng hồ máy chậm hơn Zalo thì tin "từ tương
@@ -2291,7 +2312,10 @@ def _xep_cho(conn_id: str, ev: dict, now: Optional[float] = None) -> None:
     ts = min(float(ev.get("created_at") or now), now)
     if now - ts > TUOI_TOI_DA:
         return      # tin cũ của bộ đệm: `xu_ly` cũng bỏ, đừng để nó giữ tài khoản ở nhịp đọc dày
-    o = _GOM.setdefault((str(conn_id), str(ev.get("external_chat_id") or "")), {"evs": [], "cuoi": 0.0})
+    key = (str(conn_id), str(ev.get("external_chat_id") or ""))
+    if sender:
+        key = (*key, sender)
+    o = _GOM.setdefault(key, {"evs": [], "cuoi": 0.0, "first": ts})
     wake()      # a turn is on hold from now: the loop ticks until it is released (see _loop_wait)
     if len(o["evs"]) >= MAX_GOM_TIN:
         o["evs"][-1] = ev       # giữ mấy tin đầu (câu hỏi thật) và tin CUỐI (mã tin, giờ tin của lượt)
@@ -2299,9 +2323,8 @@ def _xep_cho(conn_id: str, ev: dict, now: Optional[float] = None) -> None:
         o["evs"].append(ev)
     o["cuoi"] = max(float(o["cuoi"]), ts)
     _NONG[str(conn_id)] = now
-    if _co_chu(ev):
-        khoa = (str(conn_id), str(ev.get("external_chat_id") or ""))
-        _SEQ[khoa] = _SEQ.get(khoa, 0) + 1
+    if not sender and _co_chu(ev):
+        _SEQ[key] = _SEQ.get(key, 0) + 1
 
 
 def _co_chu(ev: dict) -> bool:
@@ -2318,7 +2341,7 @@ def _co_chu(ev: dict) -> bool:
 MAX_AUDIO_GOP = 3      # voice messages heard in one merged turn (newest kept): each one is a speech-to-text call
 
 
-def gop_tin(evs: List[dict]) -> dict:
+def gop_tin(evs: List[dict], *, anchor: Optional[dict] = None) -> dict:
     """Nhiều tin khách liền nhau của MỘT cuộc chat riêng -> một sự kiện cho `Transport.xu_ly`.
 
     Khung là tin CUỐI (mã tin để Hộp thư nhận ra tin đã có, giờ tin cho rào `TUOI_TOI_DA`). Chữ là
@@ -2332,7 +2355,7 @@ def gop_tin(evs: List[dict]) -> dict:
     `metadata.gop` = số tin đã gộp: `xu_ly` lấy chữ nguyên như đã gộp, không bóc chú thích lại.
     `metadata.react_to` = mã tin khách cuối có nội dung, tin bot được thả cảm xúc vào ("" khi lượt chỉ có cảm xúc)."""
     import bot_gateway
-    cuoi = evs[-1]
+    cuoi = evs[-1] if anchor is None else anchor
     phan: List[str] = []
     co_anh, link = False, ""
     video, video_msg = "", ""
@@ -2393,6 +2416,35 @@ def gop_tin(evs: List[dict]) -> dict:
     return dict(cuoi, message_type=kieu, text=bot_gateway.noi_tin(phan), metadata=md)
 
 
+def _batch_ready(tb: Any, key: tuple, batch: dict, now: float) -> bool:
+    import ari_zalo_batching
+    if len(key) == 2:
+        return now - float(batch.get("cuoi") or 0) >= _cho_cua(tb, key[1])
+    config = (tb.cfg_fn() if getattr(tb, "cfg_fn", None) else None) or {}
+    configured = config.get("quiet_wait_s")
+    wait = ari_zalo_batching.quiet_wait(config, CHO_KHACH_IM if configured is None else configured)
+    due = min(batch["cuoi"] + wait, batch["first"] + ari_zalo_batching.MAX_WAIT_SECONDS)
+    return now >= due
+
+
+def _merge_ari_group(conn_id: str, events: list) -> list:
+    import ari_zalo_batching
+    import chatbot_runtime
+    config = (_BOTS[conn_id].cfg_fn() if getattr(_BOTS[conn_id], "cfg_fn", None) else None) or {}
+    label = (ket_noi_theo_id(conn_id) or {}).get("label") or ""
+    aliases = [label, (_ID_MINH.get(conn_id) or {}).get("ten") or ""]
+
+    def is_addressed(event):
+        if any(nhan_dien_goi(conn_id, event, (label,))):
+            return True
+        return chatbot_runtime._rp_named_meta(
+            config, event.get("text") or "", {"chat_type": "group", "aliases_auto": aliases}
+        ).get("mentioned", False)
+
+    return [ari_zalo_batching.merge_group(turn, is_addressed, gop_tin)
+            for turn in ari_zalo_batching.split_group_turns(events)]
+
+
 def xa_hang_cho(conn_id: str, luc: Optional[float] = None) -> int:
     """Giao cho bot những cuộc chat của tài khoản này mà khách đã im đủ `CHO_KHACH_IM` giây tính tới
     `luc` (mốc bắt đầu của lượt đọc vừa xong). Trả số lượt đã giao."""
@@ -2405,14 +2457,19 @@ def xa_hang_cho(conn_id: str, luc: Optional[float] = None) -> int:
         if not tb:
             _GOM.pop(khoa, None)
             continue
-        if luc - float(o.get("cuoi") or 0) < _cho_cua(tb, khoa[1]):
+        if not _batch_ready(tb, khoa, o, luc):
             continue
         _GOM.pop(khoa, None)
         evs = [e for e in o.get("evs") or []
                if luc - min(float(e.get("created_at") or luc), luc) <= TUOI_TOI_DA]
         if evs:
-            _chay(tb, _dong_dau_seq(gop_tin(evs), khoa))
-            n += 1
+            if len(khoa) == 3:
+                turns = _merge_ari_group(cid, evs)
+                _run_bot_events(tb, turns)
+                n += len(turns)
+            else:
+                _chay(tb, _dong_dau_seq(gop_tin(evs), khoa))
+                n += 1
     return n
 
 
