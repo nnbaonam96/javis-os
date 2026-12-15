@@ -18,6 +18,7 @@ import traceback
 from pathlib import Path
 from typing import AsyncIterator, Optional
 
+import child_env
 # Chỉ để dùng strip_provider_markers. engine KHÔNG import ngược claude_cli nên không có vòng.
 import engine
 import localefmt
@@ -466,7 +467,43 @@ def _find_claude_cli_raw() -> Optional[str]:
         path = Path(p).expanduser()
         if path.exists():
             return str(path)
-    return _binary_da_nho("claude")
+    return _binary_da_nho("claude") or packaged_app_claude()
+
+
+_PACKAGED_WARNED = {"path": ""}
+
+
+def packaged_app_claude() -> Optional[str]:
+    """Windows: a Claude Code that npm installed from inside a packaged (MSIX) app, such as Claude Desktop.
+
+    Windows redirects %APPDATA% for every process a packaged app starts, so `npm install -g` run from a
+    terminal inside that app writes to %LOCALAPPDATA%\\Packages\\<app>\\LocalCache\\Roaming\\npm instead of
+    %APPDATA%\\npm. Only processes inside the app see that copy: a Javis started inside it works, the same Javis
+    restarted by the watchdog (Task Scheduler) reports Claude Code missing, and reinstalling from the app repeats
+    it (2026-12-02). The file itself is an ordinary executable any process of the user can run, so it is the last
+    place looked. `claude update` run through it reinstalls into the real %APPDATA%\\npm, which then wins."""
+    if not _is_windows():
+        return None
+    local = (os.environ.get("LOCALAPPDATA") or "").strip()
+    if not local:
+        return None
+    try:
+        hits = sorted(Path(local, "Packages").glob(
+            "*/LocalCache/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe"))
+    except Exception:
+        return None
+    for exe in hits:
+        try:
+            if exe.is_file() and exe.stat().st_size >= _NATIVE_EXE_MIN_BYTES:
+                if _PACKAGED_WARNED["path"] != str(exe):
+                    _PACKAGED_WARNED["path"] = str(exe)
+                    print(f"[claude] Claude Code is only in an app's private AppData ({exe}): it was installed from "
+                          "inside a packaged app such as Claude Desktop. Using it; install it from a normal "
+                          "PowerShell to fix this for good.", file=sys.stderr)
+                return str(exe)
+        except Exception:
+            pass
+    return None
 
 
 # Câu nói khi KHÔNG tìm thấy một CLI. Phải nói ba thứ, vì thiếu thứ nào người dùng cũng tắc:
@@ -502,6 +539,13 @@ def cau_thieu_cli(ten: str, nhan: str = "") -> str:
         en += (". Windows: some installers write PATH with `setx`, which cuts PATH at 1024 characters "
                "and drops the npm folder - in that case point to the binary with the environment "
                f"variable {env}")
+        # 2026-12-02: a CLI installed from a terminal inside a packaged app (Claude Desktop) lands in that app's
+        # private AppData, which Javis outside the app cannot see (see packaged_app_claude).
+        cau += (". Cài từ cửa sổ dòng lệnh BÊN TRONG một app (ví dụ Claude Desktop) thì Windows cất CLI vào vùng "
+                "riêng của app đó, Javis chạy ngoài app không thấy: hãy cài lại từ PowerShell mở bằng menu Start")
+        en += (". Installed from a terminal INSIDE an app (for example Claude Desktop)? Windows keeps the CLI in "
+               "that app's private folder, which Javis outside the app cannot see: install it again from a "
+               "PowerShell opened from the Start menu")
     return localefmt.chu(cau + ".", en + ".")
 
 
@@ -842,6 +886,23 @@ def _ten_goi_dong(goi: str, email: str = "", folder=None, chi_ten_that: bool = F
         return "" if chi_ten_that else goi
 
 
+def _auth_status_json(r) -> dict:
+    """The JSON `claude auth status --json` printed. Raises when it printed none, so the caller reports "unknown",
+    never "signed out": a Claude Code older than 2.1.41 has no `auth` command at all and prints only an error, which
+    the card used to read as signed out forever, however often the owner signed in (owner's report 2026-11-30)."""
+    out = (getattr(r, "stdout", "") or "").strip()
+    i = out.find("{")
+    if i < 0:
+        said = " ".join(((getattr(r, "stderr", "") or "") + " " + out).split())[:200]
+        raise ValueError(localefmt.chu("Claude Code không trả lời lệnh kiểm tra đăng nhập (có thể là bản cũ)",
+                                       "Claude Code did not answer the sign-in check (it may be an old version)")
+                         + (f": {said}" if said else ""))
+    d = json.loads(out[i:])
+    if not isinstance(d, dict):
+        raise ValueError("claude auth status: not a JSON object")
+    return d
+
+
 def auth_status(bo_qua_cache: bool = False):
     """Trạng thái đăng nhập Claude Code: {connected, email, plan, org}.
 
@@ -889,7 +950,7 @@ def auth_status(bo_qua_cache: bool = False):
                            encoding="utf-8", errors="replace",
                            timeout=25 if bo_qua_cache else 8, creationflags=_no_window(),
                            env=({**os.environ, **_env} if _env else None))
-        d = json.loads((r.stdout or "").strip() or "{}")
+        d = _auth_status_json(r)
         goi = d.get("subscriptionType", "") or ""
         am = str(d.get("authMethod", "") or "")
         ra = {"connected": bool(d.get("loggedIn")), "email": d.get("email", ""),
@@ -938,7 +999,7 @@ def auth_status_folder(folder) -> dict:
     try:
         r = subprocess.run([cli, "auth", "status", "--json"], capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=15, creationflags=_no_window(), env=env)
-        d = json.loads((r.stdout or "").strip() or "{}")
+        d = _auth_status_json(r)
         return {"connected": bool(d.get("loggedIn")), "email": d.get("email", ""),
                 "plan": _ten_goi_dong(d.get("subscriptionType", "") or "", d.get("email", ""), folder=folder)}
     except Exception as e:  # noqa: BLE001
@@ -953,6 +1014,27 @@ def auth_quen_cache():
     """
     _AUTH_CACHE.update(ts=0.0, val=None)
     _AUTH_LOI["ts"] = 0.0
+
+
+# How long the CLI's last answer about account 1's sign-in counts for routing. The health round asks again when it
+# matters (main._claude_word_worth_asking); a Claude Code that stood aside stays not signed in past this age.
+SIGNIN_WORD_MAX_AGE = 1800.0
+
+
+def last_signed_in(now: float = None, max_age: float = SIGNIN_WORD_MAX_AGE) -> Optional[bool]:
+    """Account 1's sign-in as the CLI itself last reported it (`claude auth status`), or None when nobody asked yet,
+    the answer is older than `max_age`, or the CLI could not be asked (2026-12-03).
+
+    Only the CLI's own word counts here, never a guess from the login file: Claude Code also signs in with an API key
+    kept in its own config, an `apiKeyHelper`, or Bedrock and Vertex variables, and routing must never take a working
+    Claude Code for a signed-out one. A sign-in or a sign-out on the Models page clears the word (`auth_quen_cache`)."""
+    val = _AUTH_CACHE.get("val")
+    if not isinstance(val, dict) or val.get("unknown"):
+        return None
+    now = time.time() if now is None else now
+    if now - float(_AUTH_CACHE.get("ts") or 0.0) > max_age:
+        return None
+    return bool(val.get("connected"))
 
 
 # ---- Vệ sĩ credentials (16/08): chống "tự nhiên bị đăng xuất" ----
@@ -1332,38 +1414,58 @@ def mcp_native_status(name):
         return {"authenticated": False, "status": "error", "error": f"{type(e).__name__}: {e}"}
 
 
+# Where the status starts on a `claude mcp list` line: " - " then a status mark ("✓ Connected", "√ Connected" on
+# Windows consoles, "× Failed to connect", "! Needs authentication", "- Not configured") or a bare status word.
+_MCP_LIST_STATUS = re.compile(r" - (?=[✓✔√×✗✘!⚠] |- |(?:Connected|Failed|Needs|Not |Disabled|Pending)\b)")
+# The transport Claude prints after a URL: "https://x/mcp (HTTP)", "(SSE)".
+_MCP_LIST_MARK = re.compile(r"^[✓✔√×✗✘!⚠-]\s+")
+_MCP_LIST_TRANSPORT = re.compile(r"(?:^|\s+)\((HTTP|SSE|WS|stdio)\)\s*$", re.IGNORECASE)
+
+
+def parse_mcp_list(out):
+    """Parse the output of `claude mcp list` into [{name, url, command, status, connected}]. PURE.
+
+    A line is `<name>: <target> - <status>`. 2026-12-14: the target is a URL for a remote server and a COMMAND for a
+    local one (`plugin:x:y: npx -y pkg - ✓ Connected`). Only lines holding "http(s)://" were read before, so every
+    stdio server, most of them from Claude Code plugins, was missing from the Apps page and from what the hub tells
+    the model. Names may hold ":" and spaces ("plugin:design:google calendar"), never ": "."""
+    servers = []
+    for line in (out or "").splitlines():
+        line = line.strip()
+        head, sep, rest = line.partition(": ")
+        if not sep or not head.strip():
+            continue
+        m = _MCP_LIST_STATUS.search(rest)
+        if m:
+            target, status = rest[:m.start()].strip(), rest[m.end():].strip()
+        else:
+            dash = rest.rfind(" - ")
+            if dash < 0:
+                continue
+            target, status = rest[:dash].strip(), rest[dash + 3:].strip()
+        status = _MCP_LIST_MARK.sub("", status)
+        target = _MCP_LIST_TRANSPORT.sub("", target).strip()
+        is_url = target.startswith(("http://", "https://", "ws://", "wss://"))
+        low = status.lower()
+        connected = low.startswith("connected") or low == "ok"
+        servers.append({"name": head.strip(), "url": target if is_url else "", "command": "" if is_url else target,
+                        "status": status, "connected": connected})
+    return servers
+
+
 def mcp_native_list():
-    """Liệt kê MCP sẵn trong Claude Code (đồng bộ từ claude.ai) - chỉ để hiển thị.
-    Parse output `<tên>: <url> - <trạng thái>` (health check nên hơi lâu)."""
+    """Liệt kê MCP sẵn trong Claude Code (đồng bộ từ claude.ai, plugin, `claude mcp add`) - chỉ để hiển thị.
+    Health check nên hơi lâu; format dòng xem `parse_mcp_list`."""
     cli = find_claude_cli()
     if not cli:
         return []
     try:
         r = subprocess.run([cli, "mcp", "list"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", timeout=60, creationflags=_no_window())
+                           encoding="utf-8", errors="replace", timeout=90, creationflags=_no_window())
         out = r.stdout or ""
     except Exception:
         return []
-    servers = []
-    for line in out.splitlines():
-        line = line.strip()
-        if " - " not in line:
-            continue
-        pos = line.find("http://")
-        if pos < 0:
-            pos = line.find("https://")
-        if pos < 0:
-            continue
-        name = line[:pos].rstrip().rstrip(":").strip()
-        rest = line[pos:]
-        dash = rest.rfind(" - ")
-        if dash < 0:
-            continue
-        url = rest[:dash].strip()
-        status = rest[dash + 3:].strip()
-        connected = ("connected" in status.lower()) or ("✔" in status) or ("✓" in status)
-        servers.append({"name": name, "url": url, "status": status, "connected": connected})
-    return servers
+    return parse_mcp_list(out)
 
 
 def mcp_open_auth_terminal():
@@ -1414,6 +1516,12 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception:  # noqa: BLE001 - streaming must never stop a turn
         pass
     try:
+        # #2272: "Autocompact is thrashing" becomes a lost thread. Below the two wrappers that follow, for the same reason.
+        import claude_thread_full
+        claude_thread_full.install()
+    except Exception:  # noqa: BLE001 - never stop a turn over this
+        pass
+    try:
         _cai_dem_cache()
     except Exception:  # noqa: BLE001 - a counter must never stop a turn
         pass
@@ -1437,6 +1545,18 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     except Exception as e:  # noqa: BLE001 - reported, never a broken turn
         print(f"[result reuse] Claude hook not installed: {type(e).__name__}: {e}", file=sys.stderr)
     try:
+        # #2137: --chrome for an owner chat that turned on Claude in Chrome. Before the secret hook (outermost wrapper).
+        import claude_chrome
+        claude_chrome.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[chrome] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
+        # Javis's own secrets (admin password, its tokens) reach `claude` empty (child_env). Before the secret hook.
+        import claude_env_scrub
+        claude_env_scrub.install()
+    except Exception as e:  # noqa: BLE001 - reported, never a broken turn
+        print(f"[env scrub] Claude wrapper not installed: {type(e).__name__}: {e}", file=sys.stderr)
+    try:
         # 2026-11-09 (owner incident): every Claude turn refuses tool calls on Javis' secret files (secret_guard.py).
         import claude_secret_hook
         claude_secret_hook.install()
@@ -1459,6 +1579,16 @@ def claude_engine(system_prompt=None, cwd=None, tag="chat", allowed_tools=None, 
     # Every run (chat, loops, reminders, bots) skips the repo CLAUDE.md and compacts at ~180k;
     # main._cli_fast keeps both.
     eng.fast_settings = javis_claude_settings()
+    # Customer report 2026-12-02: the dashboard chat, Telegram and background work picked the account from the card's
+    # order, but other runs (the no-tool shortcut, titles, bots with tools, the wiki lint, workflow steps) ran on
+    # account 1 even when it was switched off, and refilled the usage ring with its plan. Every engine now starts on
+    # the account that should run; a caller that picks another one (background work, a chat turn) still overrides it.
+    try:
+        import config as _cfg
+        import plan_accounts
+        plan_accounts.apply(eng, "anthropic-cli", _cfg.read_settings().get("model") or {})
+    except Exception as e:  # noqa: BLE001 - account 1 runs as before, reported
+        print(f"[plan accounts] claude engine: {type(e).__name__}: {e}", file=sys.stderr)
     return eng
 
 
@@ -1862,18 +1992,23 @@ def codex_mcp_open_login_terminal(name):
 _SANDBOX_HONG = re.compile(r"bwrap:|Failed to make / slave", re.I)
 
 _NOTE_SANDBOX_HONG = (
-    "⚠ Javis tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trong môi "
-    "trường này, nên mọi lệnh đọc/ghi file của nó đều bị chặn ngay từ đầu. Đây là giới hạn của "
-    "container chứ không phải lỗi của lượt chạy, và thử lại bao nhiêu lần cũng vậy. Hai lối ra: "
-    "đặt biến môi trường JAVIS_CODEX_SANDBOX=off để Codex chạy không có rào riêng (chính "
-    "container vẫn là rào), hoặc chuyển việc nền này sang bộ não Claude."
+    "⚠ Javis tự kiểm: rào sandbox riêng của Codex (ChatGPT) KHÔNG khởi động được trên máy này (hệ "
+    "điều hành chặn user namespace, hay gặp trong container và trên Ubuntu 24.04), nên mọi lệnh đọc/ghi "
+    "file của nó đều bị chặn ngay từ đầu. Đây là giới hạn của máy chứ không phải lỗi của lượt chạy, và "
+    "thử lại bao nhiêu lần cũng vậy. Hai lối ra: thêm dòng JAVIS_CODEX_SANDBOX=off vào tệp .env trong "
+    "thư mục Javis (bản Docker tự dựng: vào mục environment của compose) rồi khởi động lại Javis, hoặc "
+    "chuyển việc nền này sang bộ não Claude. Tắt rào thì việc nền ChatGPT ở mức chỉ đọc không còn bị "
+    "chặn ghi file; rào tiền, đơn, đăng bài, gửi tin nằm ở MCP Hub nên vẫn giữ nguyên."
 )
 _NOTE_SANDBOX_HONG_EN = (
-    "⚠ Javis self-check: Codex's own sandbox (ChatGPT) CANNOT start in this "
-    "environment, so every file read/write command it runs is blocked from the start. This is a limit of "
-    "the container, not a failure of this run, and retrying will not change it. Two ways out: "
-    "set the environment variable JAVIS_CODEX_SANDBOX=off so Codex runs without its own sandbox (the "
-    "container itself is still the sandbox), or move this background work to the Claude brain."
+    "⚠ Javis self-check: Codex's own sandbox (ChatGPT) CANNOT start on this machine (the system "
+    "blocks user namespaces, common inside a container and on Ubuntu 24.04), so every file read/write "
+    "command it runs is blocked from the start. This is a limit of the machine, not a failure of this run, "
+    "and retrying will not change it. Two ways out: add the line JAVIS_CODEX_SANDBOX=off to the .env file "
+    "in the Javis folder (a self-built Docker setup: under environment in compose), then restart Javis, or "
+    "move this background work to the Claude brain. With the sandbox off, a ChatGPT background job at the "
+    "read-only level is no longer stopped from writing files; the money, order, posting and messaging "
+    "guards live in the MCP Hub and stay in place."
 )
 
 
@@ -1960,8 +2095,10 @@ def _mark_env(env, tag):
 def codex_env(codex_home: Optional[str] = None) -> dict:
     """Biến môi trường cho MỌI tiến trình Codex mà Javis bật.
 
-    `codex_home`: the folder of an extra ChatGPT account (plan_accounts, 0.353.0). None = account 1, as before."""
-    env = dict(os.environ)
+    `codex_home`: the folder of an extra ChatGPT account (plan_accounts, 0.353.0). None = account 1, as before.
+    The server's environment without Javis's own secrets (child_env, after Harness2#37): Codex runs model-chosen
+    commands, and an `env` it prints lands in the transcript."""
+    env = child_env.for_engine()
     if codex_home:
         env["CODEX_HOME"] = str(codex_home)
         return env
@@ -2129,6 +2266,62 @@ def _codex_tool_name(it: dict) -> str:
     tên, nên Telegram in nguyên `/bin/sh -lc "sed -n ..."` lên dòng vết. mcp_tool_call của Codex
     có `server` + `tool`: tên tool mới nói việc gì."""
     return str(it.get("tool") or it.get("name") or it.get("server") or it.get("type") or "")[:80]
+
+
+# Text-only Codex (moved here from team_engine on 2026-11-30 so every text-only caller shares ONE recipe: the group
+# turn, `aux_engine.strip_tools` and the Auto goal turn). Native tools are switched off with `-c features.<name>=false`.
+# A name a given Codex does not know is ignored (tested), so the list may be longer than what one build has.
+# 23/11/2026 (field report, GPT-6 astra): with only `code_mode_host` off, Codex 0.171 still handed the model code
+# mode's run-code tool; the model called it, got "code-mode host is disabled", and told the team it "could not read the
+# config". `code_mode` and `code_mode_only` go off too.
+CODEX_TEXT_ONLY_OFF_FEATURES = (
+    "shell_tool", "unified_exec", "view_image", "goals", "apps", "multi_agent", "multi_agent_v2", "image_generation",
+    "browser_use", "browser_use_external", "computer_use", "plugins", "tool_suggest", "skill_search", "sleep_tool",
+    "code_mode", "code_mode_only", "code_mode_host", "in_app_browser", "shell_snapshot", "js_repl", "memories")
+_CODEX_TEXT_ONLY_PREFIXES = ("mcp_servers", "features.", "web_search", "service_tier=")
+
+
+def codex_text_only(cc):
+    """Put a CodexCLI in text-only mode: no profile (`-p` is where the hub lives), no hub turn key, no live steering,
+    `mcp_servers={}`, web search off, every native tool feature off, and ALWAYS `--sandbox read-only`, also when the
+    machine sets `JAVIS_CODEX_SANDBOX=off`: a text-only turn runs no command, so a sandbox that cannot start in Docker
+    does not hurt the answer, while a leftover tool (`apply_patch`) is refused at the policy layer.
+
+    Checked on 2026-11-30 with Codex 0.172.0 against a fake Responses server: gpt-5.5 is offered only
+    `request_user_input` and `apply_patch` (without these flags: exec_command, web_search, view_image, goals and more);
+    an `apply_patch` to an absolute or a relative path answers "patch rejected: writing is blocked by read-only
+    sandbox", and `exec_command`/`shell` answer "unsupported call". gpt-6-astra still lists code mode and the agent
+    tools, but `exec` answers "code-mode host is disabled" and `spawn_agent` "unsupported call". No file was written."""
+    cc.profile = None
+    cc.hub_turn = False
+    cc.steer = False
+    cc.sandbox = "read-only"
+    cfg = [c for c in (cc.extra_config or []) if not str(c).startswith(_CODEX_TEXT_ONLY_PREFIXES)]
+    cfg.append("mcp_servers={}")
+    cfg.append('web_search="disabled"')
+    cfg += [f"features.{f}=false" for f in CODEX_TEXT_ONLY_OFF_FEATURES]
+    # Fast mode (0.164.0): text-only turns run at the normal tier whatever config.toml says.
+    cfg.append('service_tier="default"')
+    cc.extra_config = cfg
+    cc.text_only = True
+    return cc
+
+
+def codex_is_text_only(cc) -> bool:
+    """True only when `cc` still holds exactly what `codex_text_only` set: a later `-c` that re-adds an MCP server,
+    turns a feature back on, or a profile, hub key, steering or a looser sandbox makes it False."""
+    if getattr(cc, "text_only", False) is not True:
+        return False
+    if getattr(cc, "profile", None) or getattr(cc, "hub_turn", False) or getattr(cc, "steer", False):
+        return False
+    if getattr(cc, "sandbox", None) != "read-only":
+        return False
+    cfg = [str(c) for c in (getattr(cc, "extra_config", None) or [])]
+    want = {"mcp_servers={}", 'web_search="disabled"'} | {f"features.{f}=false" for f in CODEX_TEXT_ONLY_OFF_FEATURES}
+    if not want.issubset(cfg):
+        return False
+    # Nothing else may touch MCP, features or web search (the last `-c` for a key wins in Codex).
+    return all(c in want for c in cfg if c.startswith(("mcp_servers", "features.", "web_search")))
 
 
 class CodexCLI:

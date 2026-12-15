@@ -48,6 +48,9 @@ DEFAULT_CAPS = {
     # 0.452.0 (owner, 04/11/2026: a team must run its own loop): jobs a member answering the owner in the chat may open
     # per day, coordinated by the leader like any job (0 = off: the leader only proposes, the owner presses Create job).
     "auto_jobs": 5,
+    # Owner, 2026-11-30: members put an emoji on a message on their own, picked by the judge batch that already runs (no
+    # extra model call). This many members at most on one message; 0 = off.
+    "react_k": 2,
 }
 # Trần chủ nhóm đổi được (POST /teams/{id}/caps). GOAL T1 mục 9 (bảng giới hạn): `running_jobs` và `no_progress` vẫn nằm
 # trong DEFAULT_CAPS để hiện và để đọc dòng cũ, nhưng do MÁY CHỦ cố định:
@@ -56,11 +59,11 @@ DEFAULT_CAPS = {
 #   giới hạn kỹ thuật, thay vì mở song song trong một nhóm (đụng khoá bận theo agent, thứ tự hàng đợi, ngữ cảnh chung).
 # - no_progress: bộ chạy dừng ở hai kết quả GIỐNG HỆT liên tiếp (so sha), con số không được đọc ở đâu.
 OWNER_CAPS = ("task_turns", "task_steps", "help_depth", "mentions", "busy_wait_s", "judge_daily",
-              "volunteer_k", "judge_off_batch", "reply_parallel", "auto_jobs")
+              "volunteer_k", "judge_off_batch", "reply_parallel", "auto_jobs", "react_k")
 # Trần có lựa chọn "Không giới hạn" (lưu `None`, không thay bằng số lớn). Bộ chạy đọc `None` là không chặn.
 UNLIMITED_CAPS = ("task_turns", "task_steps", "help_depth", "judge_daily")
 # Giá trị lớn nhất của các ô không phải trần lượt (T3 J): K tối đa 5 người, chế độ phán xử là 0 hay 1.
-CAP_MAX = {"volunteer_k": 5, "judge_off_batch": 1, "reply_parallel": 1, "auto_jobs": 50}
+CAP_MAX = {"volunteer_k": 5, "judge_off_batch": 1, "reply_parallel": 1, "auto_jobs": 50, "react_k": 8}
 # 2026-11-12 (a customer: two assistants with two different jobs ran one after the other): a team now runs up to three
 # jobs at once, each with a different assistant in charge (team_runner._next_job). It stays a SERVER limit, not one more
 # number for the owner to set: who may run together is decided by who the jobs belong to. JAVIS_TEAM_JOBS=1 gives the
@@ -696,6 +699,12 @@ class TeamStore:
         m = self.member(team_id, agent_key)
         return bool(m and m["status"] == "active")
 
+    def active_team_ids(self, agent_key: str) -> set:
+        """The teams `agent_key` is an active member of: `is_active_member` for every team at once, in one read."""
+        with closing(self._conn()) as c:
+            return {r["team_id"] for r in c.execute(
+                "SELECT team_id FROM team_members WHERE agent_key=? AND status='active'", (str(agent_key or ""),)).fetchall()}
+
     def teams_of_agent(self, agent_key: str) -> list:
         with closing(self._conn()) as c:
             return [r["team_id"] for r in c.execute(
@@ -767,6 +776,19 @@ class TeamStore:
         with closing(self._conn()) as c:
             return [self._step(r) for r in c.execute("SELECT * FROM team_steps WHERE task_id=? ORDER BY seq",
                                                      (task_id,)).fetchall()]
+
+    def steps_of(self, task_ids: list) -> dict:
+        """{task_id: [step, ...]} in step order, for many jobs on one connection, one query per 400 jobs (2026-12-14:
+        a list of jobs asked `steps` once per job, and each of those opened the store again)."""
+        ids = list(dict.fromkeys(str(i) for i in task_ids if i))
+        out: dict = {i: [] for i in ids}
+        with closing(self._conn()) as c:
+            for i in range(0, len(ids), 400):
+                part = ids[i:i + 400]
+                for r in c.execute(f"SELECT * FROM team_steps WHERE task_id IN ({','.join('?' * len(part))}) "
+                                   "ORDER BY task_id, seq", part).fetchall():
+                    out[r["task_id"]].append(self._step(r))
+        return out
 
     def step_agents(self, task_ids: list) -> dict:
         """{task_id: [agent_key, ...]} in step order, each member once: who worked on each of these jobs. One query
@@ -1308,7 +1330,7 @@ class TeamStore:
                                                "ORDER BY id", (session_id, int(message_id))).fetchall()]
 
     def recent_feedback(self, team_id: str, agent_key: str, since: float, limit: int = 5,
-                        reactor: Optional[str] = "owner") -> list:
+                        reactor: Optional[str] = "owner", feedback_only: bool = False) -> list:
         """Phản hồi còn hiệu lực trên tin của `agent_key` trong ĐÚNG nhóm `team_id`, mới nhất trước (spec 14.4 mục 3).
         Mặc định chỉ của chủ nhóm; `reactor=None` lấy mọi người phản hồi, `reactor="agent:%"` (LIKE) chỉ của agent."""
         q = "SELECT * FROM team_reactions WHERE team_id=? AND agent_key=? AND updated_at >= ?"
@@ -1316,6 +1338,9 @@ class TeamStore:
         if reactor is not None:
             q += " AND reactor LIKE ?" if "%" in reactor else " AND reactor=?"
             args.append(reactor)
+        if feedback_only:
+            # 2026-11-30: reasons or a comment, not a bare emoji, so frequent emoji never crowd a real review out.
+            q += " AND (reasons_json != '[]' OR comment != '')"
         with closing(self._conn()) as c:
             return [self._reaction(r) for r in c.execute(q + " ORDER BY updated_at DESC, message_id DESC LIMIT ?",
                                                          args + [int(limit)]).fetchall()]
@@ -1535,4 +1560,22 @@ class TeamStore:
                              "WHERE m.agent_key=? AND t.status != 'archived' ORDER BY t.updated_at DESC",
                              (str(agent_key or ""),)).fetchall()
         return [self._team(r) for r in rows]
+
+    def teams_of_agents(self, agent_keys: list) -> dict:
+        """{agent_key: teams_of_agent(agent_key)} for several members in one read, each team built once however many
+        of them are in it (2026-12-14: the job counts of every assistant asked once per assistant)."""
+        keys = list(dict.fromkeys(str(k) for k in agent_keys if k))
+        out: dict = {k: [] for k in keys}
+        built: dict = {}
+        with closing(self._conn()) as c:
+            for i in range(0, len(keys), 400):
+                part = keys[i:i + 400]
+                for r in c.execute(
+                        "SELECT m.agent_key AS _member, t.* FROM teams t JOIN team_members m ON m.team_id=t.team_id "
+                        f"WHERE m.agent_key IN ({','.join('?' * len(part))}) AND t.status != 'archived' "
+                        "ORDER BY t.updated_at DESC", part).fetchall():
+                    if r["team_id"] not in built:
+                        built[r["team_id"]] = self._team(r)
+                    out[r["_member"]].append(dict(built[r["team_id"]]))
+        return out
 

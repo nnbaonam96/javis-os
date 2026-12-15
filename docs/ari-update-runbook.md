@@ -24,6 +24,11 @@ Test/build đỏ thì không xuất image; VPS giữ bản đang chạy.
 - 09/11/2026: thiếu ignore `server/.auth_stamp.json`.
 - 17/11/2026: thiếu ignore `server/turn_ledger.sqlite3`, khiến test an toàn đỏ,
   image không được xuất bản và VPS dừng ở 0.576.0. Đã lên 0.584.0, run 44104905423 xanh.
+- 14/12/2026: bản gốc 0.728.1 tới 0.732.2 thêm dòng sát móc Ari ở `chatbot_runtime.py`, `mcp_catalog.py`,
+  `mcp_hub.py`; VPS dừng ở 0.726.0, nút Cập nhật báo "Watchtower chưa thấy image mới". Đã gộp bản gốc vào `ari-main`
+  và dời hai móc đầu ra chỗ bản gốc ít sửa. `mcp_hub.py` vẫn phải sửa đúng dòng `connector = ...`, nên còn có thể va.
+- Khi đặt móc mới: tránh danh sách gán `cfg["_..."]` và dòng `def classify`; chèn giữa hai dòng cũ lâu không đổi.
+- Issue đỏ nêu tên file xung đột và chỉ nhắc lại khi danh sách file đổi.
 - SQLite vận hành ngay dưới `server/` được loại bằng `server/*.sqlite3*` ở Git
   và Docker, gồm WAL/SHM. Không dùng quy tắc rộng cho mọi JSON hoặc mọi thư mục.
 - `test_ignore_files.py` chạy riêng trước và sau toàn bộ test, tránh kiểm tra trạng thái

@@ -116,6 +116,22 @@ odd = packs_store._lam_sach({"id": "a", "upstream": {"repo": "a/b", "commit": "<
                                                     "ref": "x y"}})["upstream"]
 check("odd commit, date and ref are blanked, the repo stays", odd == {"repo": "a/b", "ref": "", "commit": "", "synced": ""})
 check("a pack without upstream has an empty one", packs_store._lam_sach({"id": "a"})["upstream"] == {})
+# 2026-12-14: the inbox channels an entry lists reach the page. "Update all" shows them on the pack's row and refuses
+# a download with a channel that is not listed, so dropping the field here made it refuse every channel pack.
+chan = packs_store._lam_sach({"id": "a", "provides": {"connectors": ["zernio"], "channels": ["zernio"],
+                                                     "plugins": ["x"]}})["provides"]
+check("provides keeps the connectors and the listed channels, nothing else",
+      chan == {"connectors": ["zernio"], "channels": ["zernio"]})
+check("an entry that lists no channel says so with an empty list",
+      packs_store._lam_sach({"id": "a"})["provides"]["channels"] == [])
+check("channel names are plain names only, capped in count",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": ["ok_1", "../x", "a b", 7, "<b>"] + ["c"] * 40}}
+                            )["provides"]["channels"] == ["ok_1"] + ["c"] * 15)
+check("a name with a trailing newline or written as a path is not a channel name",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": ["zernio\n", "channels/zernio.py", "zernio"]}}
+                            )["provides"]["channels"] == ["zernio"])
+check("channels that are not a list are dropped",
+      packs_store._lam_sach({"id": "a", "provides": {"channels": "zernio"}})["provides"]["channels"] == [])
 
 # ─────────────── 4. Kho: đọc, cache, và suy biến ───────────────
 INDEX_TOT = json.dumps({
@@ -245,8 +261,20 @@ check("kho hỏng KHÔNG làm hỏng phần gói đã cài",
 check("kho mặc định trỏ sang repo riêng, không phải repo Javis OS",
       "javis-store" in packs_store.STORE_MAC_DINH
       and "javis-os" not in packs_store.STORE_MAC_DINH)
-check("và đọc qua raw.githubusercontent (không phải trang HTML của GitHub)",
-      packs_store.STORE_MAC_DINH.startswith("https://raw.githubusercontent.com/"))
+check("the store is read as a raw file through git.javisos.com (GitHub, GitLab or R2 behind it), not an HTML page",
+      packs_store.STORE_MAC_DINH == "https://git.javisos.com/javis-store/raw/index.json")
+import config as _cfg_store  # noqa: E402
+_saved_store = _cfg_store.read_settings()
+try:
+    _cfg_store.write_settings({**_saved_store, "packs": {**(_saved_store.get("packs") or {}),
+                               "store_url": packs_store.LEGACY_STORE_URLS[0]}})
+    check("a machine that saved the old GitHub default gets the new default store",
+          packs_store.url_kho() == packs_store.STORE_MAC_DINH)
+    _cfg_store.write_settings({**_saved_store, "packs": {**(_saved_store.get("packs") or {}),
+                               "store_url": "https://example.com/my-store/index.json"}})
+    check("a custom store the owner chose is kept", packs_store.url_kho() == "https://example.com/my-store/index.json")
+finally:
+    _cfg_store.write_settings(_saved_store)
 
 idx = json.loads((ROOT / "system" / "pack-index.json").read_text(encoding="utf-8"))
 check("repo có sẵn tệp danh mục", idx.get("format") == "javis-pack-index")

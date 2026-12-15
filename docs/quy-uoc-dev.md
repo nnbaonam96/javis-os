@@ -17,6 +17,21 @@ Không làm bằng hook SessionStart: hook phải nằm trong `.claude/settings.
 `tests/python/test_ignore_files.py` cấm track mọi file tên `settings.json` (chặn lộ bí mật), và
 Javis trên máy người dùng cũng chạy `claude` với cwd là repo này.
 
+## Không trích lời chủ repo (từ 2026-11-30)
+
+Chủ repo chốt 2026-11-30: không chép lời chủ trong khung chat vào bất cứ thứ gì lên GitHub. Repo công khai, nên câu
+trích nguyên văn để lộ cách chủ làm việc và xây sản phẩm.
+
+- **Phạm vi:** mã, chú thích, tài liệu, `CLAUDE.md`, `REVIEW.md`, commit message, tiêu đề và mô tả PR, mảnh
+  `changelog.d/`, bình luận trên issue và PR.
+- **Không ghi:** câu trích nguyên văn; câu chép gần như nguyên văn đoạn hội thoại; điều chủ kể về kế hoạch hay cách
+  mình làm; thứ chủ đưa vào khung chat (ảnh chụp màn hình, bài đăng của người khác, tên người thứ ba).
+- **Cách ghi:** viết luật hay quyết định bằng lời kỹ thuật trung tính của mình, nêu vấn đề và cách sửa. Ghi ngày thì
+  được, ví dụ `chủ repo chốt 2026-11-30: <nội dung luật>`; phần sau dấu hai chấm là nội dung luật, không phải lời chủ.
+- **Lời trích có sẵn:** file này và `docs/dev/design-style.md` đã viết lại ngày 2026-11-30; `CLAUDE.md` của kho
+  javis-store viết lại trong PR đang chờ duyệt bên kho đó. File khác thì PR đụng tới đoạn nào viết lại đoạn đó; không mở PR chỉ để dọn lời trích hàng
+  loạt.
+
 ## Nhánh, PR và merge
 
 - Vẫn phát triển trên nhánh riêng và mở PR như thường lệ.
@@ -24,17 +39,54 @@ Javis trên máy người dùng cũng chạy `claude` với cwd là repo này.
   dùng merge commit). Chủ repo cho phép từ 2026-07-30 để thay đổi lên VPS thử được ngay, không
   cần hỏi lại mỗi lần. Khác biệt duy nhất so với thường lệ là merge không chờ ai duyệt tay.
 - **CI đỏ thì KHÔNG merge.** Sửa cho xanh đã.
+- **Từ 2026-11-28 còn phải qua check `Claude review`** (mục "Claude duyệt trước khi merge" ngay dưới).
 - Chủ repo nhắc lại ngày 2026-09-26: **mỗi lần merge vào `main` phải phát hành số phiên bản
   mới** để các máy khác nhận biết có bản cập nhật. Từ 2026-11-04 việc tăng số do máy làm, xem mục
-  dưới. Sau khi merge, xác nhận workflow **Release** chạy xanh và `VERSION` trên `main` đã tăng.
+  dưới. Sau khi merge, xác nhận workflow **Release** chạy xanh và `VERSION` trên `main` đã tăng,
+  rồi build image trên máy cloud (mục "Kiểm tra trước khi phát hành trên máy cloud").
   Không coi việc merge code là đã phát hành xong nếu bản mới chưa được xuất bản.
+
+## Claude duyệt trước khi merge (từ 2026-11-28)
+
+Chủ repo chốt 28/11/2026, theo playbook AI-native SDLC của Anthropic: trước đó CI xanh là merge mà không ai đọc diff,
+nên nay AI duyệt trước khi tự merge. Mỗi PR có một lượt Claude đọc diff theo `REVIEW.md` ở gốc repo.
+
+- **Chạy ở đâu:** workflow `.github/workflows/review.yml`, check tên `Claude review`, chạy khi PR mở, có commit mới,
+  hoặc mô tả PR được sửa. Script `tools/review_pr.py` gọi `claude -p` ở chế độ hạn chế, chỉ có Read, Grep, Glob, nên
+  diff (chữ không tin được) không khiến nó chạy lệnh hay ra mạng được.
+- **Luật lấy từ `main`, không lấy từ PR:** workflow chạy bằng `pull_request_target`, nên `REVIEW.md`, script và chính
+  workflow đều là bản trên `main`. PR sửa luật duyệt chỉ có hiệu lực sau khi merge, không tự chấm điểm mình được.
+  Đừng thêm bước nào chạy mã của PR trong workflow này (nó cầm secret).
+- **Hai mức:** `important` (lỗi thật, lỗ bảo mật, phạm luật cứng) làm check đỏ; `nit` chỉ góp ý, tối đa 5 cái.
+  Kết quả nằm trong MỘT bình luận trên PR, sửa đè mỗi lượt.
+- **Merge khi:** CI xanh VÀ `Claude review` xanh. Check đỏ vì `important` thì sửa rồi đẩy commit mới. Nếu chắc đó là
+  báo nhầm, ghi dưới tiêu đề `## Review dismissals` trong mô tả PR, mỗi dòng một lỗi kèm lý do. Sửa mô tả là check
+  chạy lại, Claude bỏ lỗi đó nếu lý do đúng. Không bịa lý do để qua check.
+- **Check đỏ vì reviewer hỏng** (hết lượt, mạng): bấm chạy lại job, không merge khi chưa có lượt duyệt xanh.
+- **Check xanh kèm cảnh báo "not reviewed"** (thiếu secret, hoặc PR từ fork: cố ý bỏ qua để người lạ không tiêu lượt
+  của chủ repo hay điều khiển model đang cầm token): người merge tự chạy một lượt duyệt bằng
+  subagent mới, đọc `REVIEW.md` và diff, rồi dán kết quả vào PR trước khi merge.
+- **PR phát hành của bot** được merge bằng `--admin` ngay lập tức, nên lúc check chạy PR đã đóng và check tự bỏ qua.
+  Check không bao giờ né duyệt theo tên nhánh, vì ai có quyền đẩy cũng đặt được tên nhánh.
+- **Sửa luật duyệt:** sửa `REVIEW.md`, cùng PR với lý do. Một lỗi bị bỏ sót lần thứ hai thì thêm thành một dòng
+  trong `REVIEW.md` (đúng tinh thần "sai hai lần thì ghi vào luật" của playbook).
+
+**Cài một lần (chủ repo):**
+
+1. Trên máy có Claude Code, chạy `claude setup-token`, chép token. Lưu thành secret `CLAUDE_CODE_OAUTH_TOKEN` của
+   repo (Settings, Secrets and variables, Actions). Dùng API key thì lưu thành `ANTHROPIC_API_KEY`.
+2. Settings, Rules (hoặc Branches), luật của `main`: thêm `Claude review` vào danh sách check bắt buộc. Có bước này
+   thì GitHub chặn hẳn việc merge khi check đỏ, không chỉ dựa vào phiên Claude nhớ luật.
+3. Muốn chọn model riêng cho lượt duyệt: thêm biến repo `REVIEW_MODEL` (ví dụ `opus`). Để trống là model mặc định.
+
+Token gói Claude dùng cho CI là dùng nền, ngoài cách dùng cá nhân thông thường mà Anthropic tính cho gói. Một lượt
+duyệt mỗi lần đẩy commit là mức vừa phải, nhưng muốn yên tâm thì dùng API key.
 
 ## Xử lý issue và PR của người khác: xác minh, rồi làm tốt hơn (từ 2026-11-26)
 
-Chủ repo 26/11/2026: "mỗi lần anh yêu cầu xem pull request hoặc lỗi thì em phải xem xét có đúng là
-lỗi thật hay không, và nếu là lỗi thật thì mình phải làm tốt hơn bản pull request người ta gửi, chứ
-không chỉ merge vào ... những trải nghiệm sử dụng phải là cái số đông dùng được, chứ không customize
-cho một cá nhân".
+Chủ repo chốt 26/11/2026: issue hay PR của người khác phải được xác minh là lỗi thật trước. Lỗi thật
+thì làm bản tốt hơn PR được gửi, không merge nguyên si, và trải nghiệm phải hợp với số đông, không may
+đo cho một cá nhân.
 
 - **Xác minh trước.** Đối chiếu từng issue/PR với code `main` hiện tại (trích `file:dòng`): lỗi thật,
   đã sửa rồi, trùng, hay không thuộc repo này (gói Store, plugin riêng của người dùng).
@@ -46,6 +98,28 @@ cho một cá nhân".
   Store, skill hay plugin của người đó. Không nới cơ chế phân quyền để phục vụ một ca riêng.
 - PR ngoài đã đúng, gọn, CI xanh thì merge như thường. PR bị thay bằng bản tốt hơn thì đóng kèm lời
   cảm ơn và đường dẫn tới bản thay thế.
+
+## Lỗi quyền của một bộ não: siết quyền ngay trên bộ não đó, không đổi model (từ 2026-12-14)
+
+Chủ repo chốt 14/12/2026, sau bản sửa đầu của issue #2314 (bot khách chạy Antigravity CLI chạm được hub của chủ, bản
+sửa đó chặn Antigravity cho bot rồi cho lượt nhảy sang model kế tiếp): khi một bộ não có lỗ về quyền hay cách ly,
+cách sửa là giới hạn quyền của CHÍNH bộ não đó trên đúng đường đó, để nó vẫn chạy được với quyền đúng mức.
+
+- **Không làm:** từ chối bộ não người dùng đã chọn ("CLI này chưa dùng được cho ..."), hay tự chuyển lượt sang model
+  khác để né lỗi. Người dùng chọn model là chọn có chủ ý; đổi model sau lưng họ, hay bắt họ đổi, là lấy đi lựa chọn đó.
+- **Làm:** tìm lớp chặn có thật của chính bộ não đó và dựng rào ở đó. Thứ tự nên thử:
+  1. Cấu hình riêng cho từng lượt mà engine nhận (cờ, file cấu hình riêng, tham số phiên như `mcpServers` của
+     `agy acp`), thay vì file dùng chung của máy.
+  2. Cổng duyệt từng lần gọi công cụ do Javis trả lời (`can_use_tool` của Claude, `session/request_permission` của
+     ACP), từ chối mọi thứ ngoài mức quyền.
+  3. Thư mục làm việc trống riêng, HOME riêng, môi trường không mang bí mật.
+  4. Lưới cuối (tripwire): thấy công cụ ngoài phạm vi trong luồng sự kiện thì cắt lượt ngay, bỏ chữ đã sinh, báo
+     chủ; vẫn trên cùng model.
+- **Chỗ nào chưa đo được trên CLI thật** thì ghi rõ là chưa đo trong chú thích và mô tả PR, kèm cách chủ kiểm trên
+  máy thật, chứ không lấy đó làm lý do chặn bộ não.
+- **Không thuộc luật này:** đường dự phòng khi hết hạn mức hay nhà cung cấp quá tải mà CHỦ đã bật (ví dụ
+  `quota_fallback` của bot). Đó là lựa chọn của chủ cho chuyện hết lượt, không phải cách né một lỗ quyền.
+- `REVIEW.md` coi việc chặn bộ não hay đổi model để né lỗi quyền là lỗi `important`.
 
 ## Số phiên bản: PR KHÔNG tự chọn số (từ 2026-11-04)
 
@@ -73,8 +147,9 @@ chốt 2026-11-04: bỏ hẳn việc PR chọn số.
    merge. Chép nội dung vào hai file nhật ký, xoá file mảnh, mỗi bản một commit `x.y.z: title (#PR)`.
 2. Đưa các commit đó lên `main` qua một PR phát hành `release-bot/...`, merge ngay bằng token của
    chủ repo (`RELEASE_TOKEN`), vì luật bảo vệ `main` không cho đẩy thẳng.
-3. Lần merge đó kích hoạt lại workflow, lần này không còn mảnh nào nên nó build và đẩy image Docker
-   mang số mới.
+3. Lần merge đó kích hoạt lại workflow, lần này không còn mảnh nào nên nó dừng. Từ 2026-12-01 GitHub
+   không build image Docker hay file cài đặt nữa (build trên GitHub Actions cho mỗi bản là phần chạy
+   nặng nhất): phiên trên máy cloud build image từ commit phát hành, xem mục cuối tài liệu này.
 
 Workflow chạy lần lượt từng lượt một, nên hai PR merge cách nhau vài giây vẫn ra hai số khác nhau.
 Code đè lên nhau (hai PR sửa cùng chỗ) thì vẫn phải rebase như thường, nhưng `VERSION` và nhật ký
@@ -83,8 +158,8 @@ không bao giờ là chỗ xung đột nữa.
 **Cài một lần (chủ repo):** tạo fine-grained token trên GitHub cho repo `javis-os`, quyền
 **Contents** và **Pull requests** là Read and write, lưu thành secret `RELEASE_TOKEN` của repo
 (Settings, Secrets and variables, Actions). Thiếu secret thì lượt Release đỏ kèm đúng câu hướng dẫn
-này, image vẫn được build như cũ, và các mảnh nằm chờ trên `main`: thêm secret xong bấm **Run
-workflow** ở workflow Release là chúng được phát hành hết.
+này, và các mảnh nằm chờ trên `main`: thêm secret xong bấm **Run workflow** ở workflow Release là
+chúng được phát hành hết.
 
 **Chuyển tiếp:** PR mở từ trước, tự sửa `VERSION` theo kiểu cũ, vẫn merge được (CI chỉ cảnh báo).
 Nếu bot đã lấy mất số của nó thì phiên đó đánh số lại như trước, lần cuối cùng.
@@ -94,14 +169,14 @@ nhánh trước khi merge, hoặc merge xong mở một PR nhỏ chỉ chứa m�
 
 ## Thiết kế giao diện: đọc `docs/dev/design-style.md` trước (từ 2026-11-15)
 
-Chủ repo 15/11/2026: "rà soát lại những lần anh sửa thiết kế để lưu lại phong cách thiết kế. Lần sau làm theo cho anh
-đỡ phải nhắc". `docs/dev/design-style.md` gom mọi lần chủ đã sửa giao diện (chữ, điện thoại, màu, bố cục, nút, câu chữ,
-trang của gói Store, cách làm việc), có danh sách kiểm trước khi gửi và bảng những lần đổi ý.
+Chủ repo chốt 15/11/2026: gom các luật thiết kế đã chốt vào một file để phiên sau làm theo. `docs/dev/design-style.md`
+gom các luật đó (chữ, điện thoại, màu, bố cục, nút, câu chữ, trang của gói Store, cách làm việc), có danh sách kiểm
+trước khi gửi và bảng những lần đổi ý.
 
 - Việc nào có giao diện (dashboard, trang HTML của gói trong `javis-store`, trang HTML làm cho chủ) thì đọc file đó
   trước khi vẽ, và chạy mục 0 "Kiểm trước khi gửi" trước khi báo xong.
 - Màn mới hoặc thiết kế lại: làm bản HTML cho chủ duyệt trước khi code, trừ khi chủ bảo làm thẳng.
-- Chủ chốt thêm một luật thiết kế mới thì ghi vào file đó (đúng mục, kèm ngày và lời chủ), cùng PR với thay đổi.
+- Chủ chốt thêm một luật thiết kế mới thì ghi vào file đó (đúng mục, kèm ngày, viết bằng lời của mình), cùng PR với thay đổi.
 
 ## Chữ hiện lên màn hình (từ 0.67.0)
 
@@ -113,8 +188,8 @@ không được là tiếng Việt trần:
   chạy mà không nằm trong danh sách ngoại lệ dữ liệu.
 - **Server:** chữ trả về cho màn hình (lỗi, thông báo, nhãn) viết `localefmt.chu("tiếng Việt",
   "English")`. Không có request (Telegram, việc nền) thì nó theo `ui_lang` của máy.
-- **Prompt gửi cho model viết tiếng Anh, MỘT bản cho mọi ngôn ngữ** (chủ repo chốt 15/11/2026: "dịch nốt
-  lõi Javis sang tiếng Anh"). Không đi qua i18n, không dịch ra từng thứ tiếng: model trả lời theo ngôn
+- **Prompt gửi cho model viết tiếng Anh, MỘT bản cho mọi ngôn ngữ** (chủ repo chốt 15/11/2026, lõi Javis
+  chuyển hẳn sang tiếng Anh). Không đi qua i18n, không dịch ra từng thứ tiếng: model trả lời theo ngôn
   ngữ người dùng nhờ khối `# === NGÔN NGỮ ===`. Luật mới, mô tả tool mới viết tiếng Anh; phần cũ còn
   tiếng Việt thì dịch khi PR đụng tới. Giữ nguyên tiêu đề `# === ... ===` (mốc đo token) và tên mà
   chương trình tự viết hay tự đọc (`[Phiên chat: ...]`, `[NGỮ CẢNH GIAO DIỆN: ...]`...).
@@ -124,7 +199,7 @@ không được là tiếng Việt trần:
 
 ## Tên trong mã viết bằng tiếng Anh (từ 2026-11-06)
 
-Chủ repo chốt 06/11/2026: "đừng dùng các biến tiếng Việt, dự án quốc tế mà". Javis có người dùng và người đóng góp
+Chủ repo chốt 06/11/2026: không đặt tên trong mã bằng tiếng Việt, vì đây là dự án quốc tế. Javis có người dùng và người đóng góp
 ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiếng Việt.
 
 - **Mọi tên MỚI viết bằng tiếng Anh:** biến, hàm, lớp, hằng số, tham số, tên file và module, tên test. Ví dụ
@@ -134,8 +209,8 @@ ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiế
   `vocabulary`, `split_vocabulary`, `BASE_VOCABULARY`, `MAX_VOCABULARY`).
 - **Không đổi tên những thứ đã thành hợp đồng** khi chưa có đường chuyển đổi: khoá trong file settings, khoá JSON
   mà dashboard hay máy khác đọc (ví dụ `hotwords_goc` của `/voice/options`), tên route, tên tool gửi cho model.
-- **Luật cứng từ 2026-11-22** (chủ repo: "lưu cái luật này cứng vào bên trong hệ thống, tất cả các hàm, các biến phải
-  sử dụng bằng tiếng Anh"): `tests/python/test_english_identifiers.py` đỏ khi có tên tiếng Việt MỚI (hàm, lớp, biến,
+- **Luật cứng từ 2026-11-22** (chủ repo chốt: mọi hàm, mọi biến bằng tiếng Anh, có test
+  chặn): `tests/python/test_english_identifiers.py` đỏ khi có tên tiếng Việt MỚI (hàm, lớp, biến,
   tham số, tên file) trong `server/`, `tools/`, `cli/`, `dashboard/`. Tên cũ nằm trong
   `tests/python/english_identifiers_baseline.json`, được ở yên tới khi PR đụng cụm đó. **Không bao giờ thêm tên mới vào
   file mốc để cho xanh**, viết bằng tiếng Anh. Đổi tên xong không cần sửa file mốc.
@@ -144,8 +219,7 @@ ngoài Việt Nam, họ phải đọc được mã mà không cần biết tiế
 
 ## Chữ giải thích gập vào nút (i) (từ 0.214.0)
 
-Chủ repo chốt 18/10/2026: "có quá nhiều dòng giải thích, anh muốn các dòng giải thích đấy gọn lại trong chữ (i)
-chứ không để xổ hết ra bên ngoài". Luật cứng cho MỌI màn hình của dashboard:
+Chủ repo chốt 18/10/2026: lời giải thích gập vào nút (i), không xổ hết ra ngoài trang. Luật cứng cho MỌI màn hình của dashboard:
 
 - **Ngoài mặt chỉ để thứ cần nhìn và cần bấm:** tiêu đề, nhãn, trạng thái, số liệu, ô nhập, nút. Một dòng phụ ngắn
   (tới khoảng 100 ký tự, một câu) được đứng ngoài nếu thiếu nó người ta không biết bấm gì.
@@ -163,23 +237,24 @@ chứ không để xổ hết ra bên ngoài". Luật cứng cho MỌI màn hìn
 
 ## Không lặp lại tiêu đề trang (từ 0.432.0)
 
-Chủ repo chốt 01/11/2026: "đừng lặp lại tiêu đề như vậy, thật tốn diện tích hiển thị và không có tác dụng gì", "phải
-biết tiết kiệm không gian". Đầu mỗi trang đã có thanh tiêu đề chung (`.cview-head`, chữ lấy từ `page.<id>.title` và
-`page.<id>.sub`), nên:
+Chủ repo chốt 01/11/2026: không lặp lại tiêu đề trang, vì tốn chỗ mà không thêm thông tin. Từ 14/12/2026 chủ repo bỏ luôn
+thanh tiêu đề chung (`.cview-head`: biểu tượng, tên trang, một dòng mô tả) ở MỌI trang: ai bấm vào trang từ menu đều đã biết
+mình ở đâu, và trên điện thoại thanh đó chiếm một phần bảy màn hình. Tên trang giờ chỉ nằm ở menu, nên:
 
 - **Thân trang không vẽ lại tên trang**, kể cả khi kèm một câu khẩu hiệu ("Webhook: sự kiện bên ngoài gọi Javis làm
   việc" ngay dưới tiêu đề "Webhook" là sai). Mở trang là vào thẳng thứ cần nhìn: số liệu, danh sách, nút bấm.
 - Nút (i) từng đứng cạnh cái tiêu đề thừa thì dời sang cạnh nút hành động chính, hoặc dùng `JavisInfo.pair(html, nhãn)`
   với một nhãn nói đúng nội dung bên trong ("Cách lấy cookie").
 - Tiêu đề thẻ bên trong trang phải mang thông tin mới (một con số, một trạng thái), không nhắc lại tên trang hay tên tab.
-- Trang tự ẩn `.cview-head` (Nhiệm vụ, Hội thoại, Nhóm, Chat) thì được có tiêu đề riêng, vì không còn gì để lặp.
+- Đừng thêm lại `.cview-head`, cũng đừng vẽ một dòng tiêu đề thay thế ở đầu thân trang (`tests/js/test_no_page_heading.js`).
+  Trang đã có tiêu đề riêng trong bố cục của nó (Nhiệm vụ, Hội thoại, Nhóm, Plugins) thì giữ như cũ.
+- Dòng mô tả `page.<id>.sub` vẫn ở trong từ điển vì menu của linh vật dùng nó.
 - Tiết kiệm chỗ nói chung: phần tổng quan đầu trang giữ một hàng thấp, cái gì bấm mới cần thì mở trong popup thay vì
   xổ xuống đẩy cả trang.
 
 ## Khung chat: sửa một chỗ là rà và đồng bộ mọi màn (từ 2026-11-05)
 
-Chủ repo chốt 05/11/2026: "từ lần sau các thay đổi về giao diện khung chat là phải rà soát lại toàn bộ các màn khác để
-đồng bộ cùng". Lý do: lần đổi mic thành kiểu máy ghi âm chỉ làm ở ô chat chính, chủ phải nhắc thêm một lượt cho trang
+Chủ repo chốt 05/11/2026: đổi giao diện khung chat thì rà và đồng bộ mọi màn khác trong cùng lần. Lý do: lần đổi mic thành kiểu máy ghi âm chỉ làm ở ô chat chính, chủ phải nhắc thêm một lượt cho trang
 Nhóm và trang Hội thoại.
 
 - Đổi cách khung chat trông hoặc chạy (ô nhập, nút mic, nút gửi, đính kèm, Enter, trích dẫn, thẻ tin nhắn...) thì
@@ -195,8 +270,7 @@ Nhóm và trang Hội thoại.
 
 ## Tính năng Zalo mới vào plugin `zalo-extras`, không tạo plugin mới (từ 2026-11-08)
 
-Chủ repo chốt 08/11/2026: "nếu mà update tính năng mới thì cho vào trong plugin của Zalo luôn chứ đừng tạo một plugin
-mới". Lý do: mỗi tính năng Zalo từng đẻ thêm một plugin (gửi ảnh, nhóm, đọc ảnh, kết bạn), trang Plugin bị phân mảnh
+Chủ repo chốt 08/11/2026: tính năng Zalo mới vào plugin Zalo có sẵn, không tạo plugin mới. Lý do: mỗi tính năng Zalo từng đẻ thêm một plugin (gửi ảnh, nhóm, đọc ảnh, kết bạn), trang Plugin bị phân mảnh
 thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 (kho `javis-store`) đã gộp cả bốn thành MỘT plugin.
 
 - Tool Zalo mới mà MCP của javis-zalo chưa có thì viết trong gói `javis.zalo` của `javis-store`, vào plugin
@@ -210,6 +284,56 @@ thành bốn mục cho một thứ chủ coi là một. Gói `javis.zalo` 2.0.0 
   Zalo là `full`.
 - Không thuộc luật này: phần lõi của kênh Zalo (đăng nhập QR, vòng đọc Hộp thư, bot trả lời) vẫn nằm trong
   `server/zalo_*.py` như trước. Luật chỉ nói về tool mới cho model gọi.
+
+## Thêm đường API: khai ai được dùng (từ 2026-12-14)
+
+Mỗi đường API có một loại trong `server/route_access.json`: `owner` (chỉ chủ), `admin`, `member`, `plugin` (đường
+riêng của plugin dưới `/ext`) hoặc `public` (không cần đăng nhập). Đường chưa khai thì coi là `owner`.
+
+- Thêm hoặc bỏ một đường: chạy `python tests/python/test_route_access.py --update` và commit file `.json` cùng thay
+  đổi đó. Đường mới được ghi là `owner`; chỉ đổi sang loại khác khi đường đó thật sự dành cho người không phải chủ.
+- `public` phải khớp với danh sách đường miễn đăng nhập của `_auth_guard` trong `server/main.py`; test đỏ khi lệch.
+- Không tự kiểm quyền trong từng đường. Hỏi một chỗ: `access.allowed(identity.of(request), <loại>, ...)`. Người gọi
+  không rõ là ai thì `identity.of` trả `NOBODY`, không bao giờ là chủ.
+
+## Kết nối và tài khoản không phải chủ (từ 2026-12-14)
+
+Kết nối (MCP) mặc định là của chủ. Tài khoản khác chỉ dùng được kết nối đã được cấp, hỏi qua
+`access.connection_level(user_id, connection_id)`: trả `readonly`, `safe`, `full` hoặc rỗng (chưa cấp).
+
+- Trung tâm kết nối áp trần này ở hai chỗ trong `server/mcp_hub.py`: lúc dựng danh sách tool
+  (`_discover_all_cached`) và lúc gọi (`_guard`). Thêm một đường mới cho model chạm vào kết nối thì phải đi qua
+  route đã bọc `_guard`, không gọi thẳng `mcp_client`.
+- Ai đang gọi lấy từ lượt do máy chủ gắn (`_hub_account`, đọc `turn_context`), không đọc từ header.
+- Tool chưa khai loại trong catalog thì với tài khoản không phải chủ coi là ghi. Connector mới nên khai `tool_meta`
+  đầy đủ để mức Chỉ đọc còn dùng được.
+- Plugin quản lý người dùng trả lời câu hỏi `{"need": "member", "kind": "connection", "connection", "level"}` qua
+  `ctx.register_permission_provider`. Chỉ `True` mới là được.
+- Tài khoản không phải chủ chưa có công cụ plugin nào (`plugins_host._make_call` chặn lúc gọi, hub bỏ khỏi danh
+  sách) và không có `OWNER_ONLY_TOOLS`. Lý do: nhắc lịch, vòng lặp, việc nhóm chưa ghi ai tạo, lần chạy sau sẽ mang
+  quyền của chủ. Mở một công cụ plugin cho họ chỉ khi việc nó tạo ra ghi người tạo và lần chạy được đóng dấu người đó.
+- Trần này chưa đủ khi lượt của tài khoản đó có shell hoặc engine của nó cầm khoá chung của máy (`hub_token`): khoá
+  chung không kèm lượt là quyền của chủ. Đường chat bị nhốt cho tài khoản không phải chủ (D3) phải tắt shell và đưa
+  cho engine cấu hình chỉ mang khoá riêng của lượt, không mang `hub_token`. Công cụ ghi file của tài khoản đó cũng
+  không được ghi vào `Javis/loops/`: vòng lặp là file thường và chạy trong lượt không đóng dấu, tức quyền của chủ.
+
+## Thư mục làm brain (từ 2026-12-14)
+
+Brain là thư mục nằm thẳng trong `BRAINS_DIR`, kể cả một liên kết (symlink, junction) đặt ở đó. Brain liên kết được
+nhận ở cả hai dạng: tên liên kết và thư mục nó trỏ tới (Javis chuyển brain đi ở dạng đã phân giải: header hub tự ghi,
+brain của phiên, của việc Kanban). `server/brain_scope.py` giữ luật này ở hai cửa: `main._brain_root` (lượt chat, bộ
+nhớ `_brain_memory_dir` và mọi route nhận tên brain) và `mcp_hub.resolve_vault` (header `X-Javis-Vault`).
+
+- Chủ máy vẫn dùng được mọi thư mục, chỉ bị ghi vào `brain_outside.jsonl`. Máy một chủ không đổi gì.
+- Lượt của tài khoản khác (`identity.turn_account(turn)` khác rỗng) chỉ dùng brain trong danh sách. Hỏi thư mục ngoài
+  thì `_brain_root` trả brain mặc định, hub trả không brain nào (nguồn `REFUSED`, không lặng lẽ đổi sang brain khác).
+- Chỉ lượt quyết định. Yêu cầu HTTP không có lượt thì do lớp của route lo: route công khai (file chia sẻ) phục vụ thứ
+  chủ đã làm, nên không được đọc theo người đang đăng nhập.
+- Thêm một cửa mới nhận đường dẫn làm brain thì đi qua `_brain_root`, hoặc hỏi
+  `brain_scope.usable(folder, BRAINS_DIR, identity.turn_account(turn_context.current()))`.
+- Việc còn lại cho D3, khi lượt của tài khoản khác mở ra: chưa có quyền theo từng brain (họ vẫn tới được brain mặc
+  định); route mở cho tài khoản khác phải tự kiểm brain bằng `usable`; nhắc lịch và vòng lặp nhận trường `brain` tuỳ ý
+  và chạy không đóng dấu (quyền của chủ); `image_gen._resolve_vault` lấy brain mặc định khi hub không trao brain.
 
 ## Viết CHANGELOG.md
 
@@ -254,8 +378,8 @@ Repo mở cho người đóng góp quốc tế, nên phần NGƯỜI NGOÀI Đ�
   bản dịch dùng chung. Chú thích (alt) của hình thì dịch theo từng bản.
 - `tests/python/test_machine_translations.py` canh link chết, anchor lệch và dấu gạch dài trong
   các bản dịch, nên dịch lại xong phải chạy test này.
-- **Giao diện chỉ có tiếng Anh và tiếng Việt** (chủ repo chốt 08/11/2026: "gỡ tiếng Đức, chỉ để tiếng Anh và tiếng
-  Việt"). File `dashboard/i18n/de.json` đã bị gỡ; đừng nhận thêm từ điển giao diện thứ tiếng khác. Cơ chế đọc từ điển
+- **Giao diện chỉ có tiếng Anh và tiếng Việt** (chủ repo chốt 08/11/2026, bỏ tiếng
+  Đức). File `dashboard/i18n/de.json` đã bị gỡ; đừng nhận thêm từ điển giao diện thứ tiếng khác. Cơ chế đọc từ điển
   chỉ-giao-diện (`dashboard_only_languages`) vẫn để đó, nhưng không có file nào để nó nhận. Mục dưới là lịch sử.
 - Server, giọng đọc và tài liệu hướng dẫn đầy đủ chỉ giữ tiếng Anh và tiếng Việt. Chủ repo chốt
   ngày 2026-10-03: thêm thứ tiếng ĐẦY ĐỦ (lang_registry) khi có người dùng thật cần. Từ 0.99.0
@@ -263,3 +387,39 @@ Repo mở cho người đóng góp quốc tế, nên phần NGƯỜI NGOÀI Đ�
   được nhận riêng: nó hiện cho trình duyệt thứ tiếng đó và có trong ô chọn ngôn ngữ, còn server lưu
   `ui_lang` là tiếng Anh (`uiLangForServer` trong console.js) để Telegram, việc nền, giọng đọc ra
   tiếng Anh thay vì rơi về tiếng Việt.
+
+## Kiểm tra trước khi phát hành trên máy cloud (từ 0.686.1)
+
+GitHub Actions không còn là chốt bắt buộc: bản mới được kiểm ngay trong phiên Claude Code trên cloud rồi phát hành.
+
+1. Môi trường cloud có kịch bản khởi động: lấy mã từ `git.javisos.com` khi chưa có, và tạo `javis-os/.venv` Python 3.12
+   (giống CI) với `requirements.txt` cộng `pytest` (CI cài riêng, không phải gói của app). `tests/run.py` tự dùng `.venv`
+   đó, và lệnh kiểm dừng ngay nếu thiếu `pytest`.
+2. Kiểm: `python tests/run.py --jobs 4 --known tests/known_failures.json`. Dòng cuối `RELEASE CHECK: OK` là phát hành được.
+3. `tests/known_failures.json` chỉ ghi test đỏ vì lý do nằm ngoài mã, mỗi dòng kèm lý do. Test đỏ mới, hoặc test trong
+   danh sách đã xanh lại, đều làm lệnh đỏ, nên danh sách không che được lỗi mới và không nằm đó mãi.
+4. Đang sửa thì chỉ chạy test liên quan (`python tests/run.py <từ khoá>`); cả bộ chạy một lần trước khi phát hành.
+5. Phát hành: merge PR, workflow **Release** trên GitHub đánh số. Khi `VERSION` trên `main` đổi, workflow **Publish image**
+   (`.github/workflows/publish-image.yml`) tự lo image: `git.javisos.com` chưa có bản đó thì nó build bằng chính
+   `tools/image/build.sh` và đẩy lên đó (xác thực bằng token OIDC của GitHub, không có mã bí mật nào lưu sẵn; kho chỉ nhận
+   token từ đúng file workflow này trên `main`), rồi chép đúng image đó sang `ghcr.io/blogminhquy/javis-os` (số bản và
+   `latest`) cho máy Docker cài trước 0.686.0. Từ 2026-12-02: bản do phiên khác phát hành từng nằm không có image vì không
+   ai nhớ build. Nhiều bản dồn dập thì chỉ bản mới nhất được build.
+6. Máy cloud chỉ build khi GitHub không build được:
+   `PROXY_CA=/root/.ccr/ca-bundle.crt JAVIS_PUSH_TOKEN_FILE=<file khoá> tools/image/build.sh` (bật Docker trước bằng `dockerd &`).
+   Workflow thấy image đã có thì chỉ chép sang ghcr.io; nếu nó đã chạy xong trước đó thì bấm **Run workflow** để chép lại.
+7. File cài đặt chỉ build lại khi `packaging/` đổi, rồi đẩy bằng `python tools/image/publish_download.py <file> desktop/<tên>`.
+   GitHub không còn build hay đăng image và file cài khi merge (`release.yml` chỉ đánh số, `docker-publish.yml` và
+   `desktop-installers.yml` trên `main` chỉ chạy tay).
+   **Riêng `JavisOS-Setup.exe` không build trên máy cloud (từ 2026-12-06):** file này ký số qua SignPath, mà SignPath chỉ
+   ký file do workflow trên GitHub build. Bộ cài Windows đổi thì bấm **Run workflow** ở *Desktop installers* trên `main`,
+   chủ repo duyệt yêu cầu ký ở SignPath trong hai tiếng, rồi chép đúng file đã ký trên release `desktop` sang link tải.
+   Lệnh ở mục "Publishing a signed installer" của `docs/code-signing-policy.md`. Đẩy một `.exe` build chỗ khác lên
+   `dl/desktop/` là thay file đã ký bằng file chưa ký.
+8. Bản dự phòng tự theo GitHub (từ 2026-12-02). `git.javisos.com` hỏi GitHub trước; GitHub không trả lời thì đọc bản sao
+   trên Cloudflare R2, cuối cùng mới tới bản cũ trên GitLab. Workflow **Mirror to R2** (`.github/workflows/mirror-r2.yml`)
+   chạy `tools/mirror/sync_r2.py` sau mỗi lần đẩy lên `main` và 10 phút một lần: chép javis-os, javis-store, javis-zalo
+   (bản git tĩnh), file lẻ máy cài đọc, gói store và file nén từng tag của javis-zalo. Chỉ chép thứ đã đổi, xác thực bằng
+   token OIDC như workflow image nhưng chỉ được ghi các khoá dự phòng. File nén theo tag ghi một lần rồi không bao giờ
+   thay, vì npm nhớ byte của bản đã cài. Muốn chạy tay từ máy cloud:
+   `JAVIS_PUSH_TOKEN_FILE=<file khoá> python tools/mirror/sync_r2.py` (thêm `--dry-run` để chỉ xem).

@@ -59,12 +59,12 @@
   var CAP_KEY = { task_turns: "teams.cap.task_turns", task_steps: "teams.cap.task_steps", daily_turns: "teams.cap.daily_turns",
     mentions: "teams.cap.mentions", help_depth: "teams.cap.help_depth", busy_wait_s: "teams.cap.busy_wait_s",
     judge_daily: "teams.cap.judge_daily", volunteer_k: "teams.cap.volunteer_k", judge_off_batch: "teams.cap.judge_off_batch",
-    reply_parallel: "teams.cap.reply_parallel", auto_jobs: "teams.cap.auto_jobs" };
+    reply_parallel: "teams.cap.reply_parallel", auto_jobs: "teams.cap.auto_jobs", react_k: "teams.cap.react_k" };
   var TAB_KEY = { info: "teams.tab_info", jobs: "teams.tab_jobs", team: "teams.tab_team" };
   var LATE = ["late_cancelled", "late", "old_revision", "member_left", "leader_changed", "lease_lost"];
   // Trần chủ nhóm chỉnh được (team_store.OWNER_CAPS). Bốn trần đầu có "Không giới hạn" (lưu null, GOAL T1 mục 9).
   var CAP_FIELDS = ["task_turns", "task_steps", "help_depth", "mentions", "busy_wait_s", "judge_daily",
-    "volunteer_k", "auto_jobs"];
+    "volunteer_k", "react_k", "auto_jobs"];
   var OWNER_UNL = ["task_turns", "task_steps", "help_depth", "judge_daily"];
   // Ô chọn chế độ (T3 phần J): phán xử khi Cộng hưởng của trợ lý tắt, 1 = lọc code + lô, 0 = chỉ lọc code. Chỉ chủ chỉnh.
   // 0.260.0: reply_parallel, 1 = mọi người được @ trả lời cùng lúc, 0 = lần lượt theo thứ tự @.
@@ -168,7 +168,7 @@
     return '<div class="tm-sheet" data-panel="' + id + '" role="dialog" aria-label="' + esc(tw("teams.msg_more")) + '">' +
       (mine ? "" : reactBarHtml(m, cur)) + '<div class="tm-sheet-acts">' +
       btn('data-reply="' + id + '"', "reply", "teams.msg_reply") + btn('data-copy="' + id + '"', "copy", "teams.copy") +
-      ((m.meta || {}).decision ? "" : btn('data-decision="' + id + '" data-on="1"', "pin", "teams.decision_pin")) +
+      ((m.meta || {}).decision ? "" : btn('data-decision="' + id + '" data-on="1"', "pin", "teams.decision_pin_short")) +
       btn('data-react-close="' + id + '"', "x", "teams.close") + "</div></div>";
   }
 
@@ -781,14 +781,16 @@
     // Pinned decision: the label is the unpin button. Not pinned yet: Pin sits in the hover actions and the long-press sheet.
     var decision = meta.decision ? '<button type="button" class="tm-decision" data-decision="' + esc(m.id) + '" data-on="0" title="' +
       esc(tw("teams.decision_unpin")) + '">' + ic("pin") + esc(tw("teams.decision_pinned")) + "</button>" : "";
-    // Reactions of the leader and members: read-only chips with the assistant's name (T2 contract 5).
-    var foot = decision + JR.agentChipsHtml(m.agent_reactions, { prefix: "tm" });
+    var foot = decision;
+    // Reactions of the leader and members (T2 contract 5): one read-only pill on the bubble's bottom edge, like Zalo
+    // (since 2026-11-30); hover or tap it for who reacted. On an assistant bubble it sits left of the owner's like corner.
+    var agentRx = JR.agentChipsHtml(m.agent_reactions, { prefix: "tm" });
     var corner = mine ? "" : reactCornerHtml(m, ctx.lastAgent !== undefined && ctx.lastAgent !== null &&
       Number(ctx.lastAgent) === Number(m.id));
     var cls = "tm-msg" + (mine ? " tm-msg-owner" : " tm-msg-agent") + (late ? " tm-msg-late" : "") + (asksMe ? " tm-msg-asks" : "") +
       (meta.job_result ? " tm-msg-result" : "") + (hit ? " tm-msg-hit" : "") + (open ? " is-sheet" : "");
     var bubble = '<div class="tm-bubble">' + (head.length ? '<div class="tm-head">' + head.join("") + "</div>" : "") +
-      body + lateLine + notes + prop + (foot ? '<div class="tm-foot">' + foot + "</div>" : "") + corner + "</div>";
+      body + lateLine + notes + prop + (foot ? '<div class="tm-foot">' + foot + "</div>" : "") + agentRx + corner + "</div>";
     // The assistant's picture opens that assistant's settings right here (name, role, model, prompt, skills).
     var face = "";
     if (!mine) {
@@ -1767,8 +1769,11 @@
   function settingsFormHtml(team) {
     // Ảnh nhóm (0.176.0): mặc định ghép từ gương mặt thành viên; "Tải ảnh lên" thay bằng ảnh riêng, lưu ngay.
     var A = typeof window !== "undefined" && window.JavisAvatar;
+    // An uploaded team picture opens whole on a tap (JavisAvatar.zoom, 2026-12-05); the member faces have nothing more.
+    var face = teamAvatarHtml(team, 56);
+    if (A && A.zoomButtonHtml && typeof team.avatar_image === "string" && TEN_ANH.test(team.avatar_image)) face = A.zoomButtonHtml(face);
     var ava = A && A.uploadRowHtml ? '<div class="tm-field tm-ava-set"><span>' + esc(tw("teams.avatar")) + '</span><div class="tm-ava-row">' +
-      teamAvatarHtml(team, 56) + '<div class="tm-ava-acts">' + A.uploadRowHtml(!!team.avatar_image, tw("teams.avatar_use_faces")) +
+      face + '<div class="tm-ava-acts">' + A.uploadRowHtml(!!team.avatar_image, tw("teams.avatar_use_faces")) +
       "</div></div></div>" : "";
     var off = team.status === "archived" ? " disabled" : "";
     return '<form class="tm-form" onsubmit="return false">' + ava +
@@ -2218,7 +2223,9 @@
           esc(tw("teams.ap.quote_row")) + '" title="' + esc(tw("teams.ap.quote_row")) + '">' + ic("quote") + "</button>" : "") + "</div>";
     }).join("") + "</div>" : "";
     body += apFoldHtml("list-todo", "teams.ap.calls", (ap.actions || []).map(function (a) {
-      return "<li><code>" + esc(a.call || a.label) + "</code>" + (a.used ? " · " + esc(tw("teams.ap.used")) : "") + "</li>";
+      return "<li><code>" + esc(a.call || a.label) + "</code>" +
+        (a.job_wide ? " · " + esc(tw("teams.ap.job_wide")) : "") +
+        (a.used ? " · " + esc(tw("teams.ap.used")) : "") + "</li>";
     }));
     body += apFoldHtml("file-text", "teams.ap.evidence", (ap.evidence || []).map(function (e) {
       return '<li title="' + esc(e) + '">' + esc(apShortRef(e)) + "</li>";
@@ -5994,6 +6001,10 @@
     if (t.closest && t.closest(".tm-ava-set")) {
       var avaSet = t.closest(".tm-ava-set");
       if (t.hasAttribute("data-aa-upload")) { var inp = avaSet.querySelector("[data-aa-file]"); if (inp) inp.click(); return; }
+      if (t.hasAttribute("data-aa-zoom")) {
+        if (S.team && window.JavisAvatar && window.JavisAvatar.zoom) window.JavisAvatar.zoom(S.team.avatar_image, S.team.name);
+        return;
+      }
       if (t.hasAttribute("data-aa-unimg")) {
         return call("PATCH", teamUrl(), { avatar_image: "" }).then(function (r) { act(r, drawAll); });
       }
@@ -6138,19 +6149,27 @@
   // Chọn ảnh nhóm xong: thu nhỏ, tải lên (agent-avatar.js) rồi gắn vào nhóm. Lỗi báo ngay dưới nút.
   function uploadTeamAvatar(inp) {
     var f = inp.files && inp.files[0];
-    var box = inp.closest(".tm-ava-set");
-    var msg = box && box.querySelector(".aa-upload-msg");
-    var btn = box && box.querySelector("[data-aa-upload]");
     inp.value = "";
     if (!f || !window.JavisAvatar) return;
+    // Looked up at each step, not kept: a team event redraws the settings form while the frame dialog is open, and a
+    // kept node would be a detached one, so "Uploading..." or an error would show nowhere.
+    var el = function (sel) { var box = document.querySelector(".tm-ava-set"); return box && box.querySelector(sel); };
+    var say = function (text, bad) {
+      var msg = el(".aa-upload-msg");
+      if (msg) { msg.textContent = text; msg.classList.toggle("loi", !!bad); }
+    };
+    var btn = el("[data-aa-upload]");
     if (btn) btn.disabled = true;
-    if (msg) { msg.textContent = tw("ws.avatar_uploading"); msg.classList.remove("loi"); }
-    window.JavisAvatar.uploadImage(f).then(function (name) {
+    say("");
+    window.JavisAvatar.uploadImage(f, function () { say(tw("ws.avatar_uploading")); }).then(function (name) {
       return call("PATCH", teamUrl(), { avatar_image: name }).then(function (r) { act(r, drawAll); });
     }).catch(function (err) {
-      if (btn) btn.disabled = false;
-      if (msg) { msg.textContent = (err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
-        : tw("ws.avatar_upload_fail"); msg.classList.add("loi"); }
+      var b = el("[data-aa-upload]");
+      if (b) b.disabled = false;
+      // Cancel in the frame dialog: nothing happened, so nothing to say.
+      if (window.JavisAvatar.isCancel && window.JavisAvatar.isCancel(err)) { say(""); return; }
+      say((err && err.message && err.message !== "decode" && err.message !== "encode") ? err.message
+        : tw("ws.avatar_upload_fail"), true);
     });
   }
 
@@ -6638,7 +6657,7 @@
           var out = [{ icon: "reply", label: tw("teams.msg_reply"), run: function () { startReply(mid); } },
             { icon: "copy", label: tw("teams.copy"), run: function () { copyMsg(mid); } }];
           if (!(x.meta || {}).decision) {
-            out.push({ icon: "pin", label: tw("teams.decision_pin"), run: function () {
+            out.push({ icon: "pin", label: tw("teams.decision_pin_short"), run: function () {
               call("POST", teamUrl("/messages/" + q(mid) + "/decision"), { on: true }).then(function (r) {
                 if (r.code !== 200) return fail(r);
                 loadMsgs(false);

@@ -35,7 +35,7 @@ CLAUDE_MD_PATH = Path(__file__).resolve().parent.parent / "CLAUDE.md"
 # sha256 of the CLAUDE.md this contract was checked against. Changing CLAUDE.md fails
 # tests/python/test_background_prompt.py until someone reads the new rule, carries it into CONTRACT when a background
 # job needs it, and updates this hash.
-REVIEWED_CLAUDE_MD_SHA256 = "6619b5e741779a5d4c8c04dc6d3b8baa79da4d44d8af06d88efe8ad51caae5b8"
+REVIEWED_CLAUDE_MD_SHA256 = "6a81bfc9ee08a132886f9fe8a73037bd2887c738af93b8e1688ed38d91bcc6ed"
 DEFAULT_BASIS_POINTS = 1000   # 10% of background jobs
 SALT = "background-prompt-v1"
 
@@ -48,7 +48,8 @@ rules for a job; the longer rules for live chat are not loaded here.
 ## What you can do
 - Every engine gets the same toolkit through the MCP Hub: connected MCPs (POS, ads, calendar, Zalo...), files in \
 the brain, skills (`javis_use_skill`), Kanban jobs (`javis_task`), the owner's own tasks, appointments and habits \
-(`javis_mytask`), agents/workflows/loops/reminders (`javis_schedule`), team chats (`javis_team`), plugin tools, a real \
+(`javis_mytask`, read only in a job: an event worth telling the owner goes in your final answer, never into their \
+task list), agents/workflows/loops/reminders (`javis_schedule`), team chats (`javis_team`), plugin tools, a real \
 shell (`javis_terminal`, Full access) and the web (`javis_web_search`, `javis_web_fetch`). A tool not in your list: \
 find it with `javis_search_tools` and call it through `javis_run_tool`. Never claim you can only chat or cannot do \
 the job.
@@ -61,7 +62,8 @@ without asking. They cannot be undone, so stay strictly inside the stated task.
   - `auto`: read MCP and write draft files; the hub blocks outside actions.
   - `suggest`: read only (MCP reads included) and suggest; no file writes.
 - Read the brain first when the job needs context: MEMORY.md is preloaded below; read the matching \
-`memory/facts/` file or the Wiki index when needed.
+`memory/facts/` file, or search the Wiki with `javis_wiki` (no such tool: read `wiki/index.md`), \
+when needed.
 - **Real numbers only**, from tools: never invent numbers, live data, results or finished actions. Confirm an action \
 only after the tool returned success. A data source not connected: say exactly which, and what kind of MCP would \
 fix it.
@@ -76,12 +78,16 @@ result with `[[NEEDS_INPUT]]` and ONE question; a reminder at full access does n
 not do and why. With no such instruction, end with ONE short question in words; a hidden block \
 `<!-- JAVIS_ASK: {"question":"...","header":"...","options":[{"label":"...","desc":"..."}]} -->` (at most 4 \
 options, no "Other") may follow it.
+- A result that needs the owner's approval (a draft to post, say) may end with \
+`<!-- JAVIS_CARD: {"type":"buttons","buttons":[{"label":"Post","reply":"Post draft X to the Fanpage"}]} -->` (at \
+most 4): the owner's Telegram shows tap buttons. Each `reply` must stand alone, naming the item and the action: the \
+tap arrives later as a new message.
 - Zalo (store pack `javis.zalo`; absent means tell the owner to install it): read with `zalo_get_*`, \
 `zalo_list_threads`, `zalo_search_threads`; send text with `zalo_send_message`, a link as a preview card with \
 `zalo_send_link`, images or files with `zalo_send_image`; tag people or make a group note/reminder/poll with `zalo_send_mention`, \
 `zalo_create_note|reminder|poll`; see images with `zalo_read_images`; react with `zalo_add_reaction`. Never the old \
 `javis_zalo_send`. Send only what the task says to send, with the right `threadId` and `threadType` (0 person, \
-1 group). A name matching several chats: never guess, ask. Exactly one exact match: send.
+1 group). Send to the search's `best` chat; with no `best`, never guess, ask.
 - Customer chats from every channel are on the Chatbot page; reply to one on its own channel with `inbox_find`, \
 then `inbox_reply` (several matches for a name: never guess, ask). Store pack `javis.crm` adds `crm_*` tools.
 - Images: create or edit with `javis_generate_image` (signed-in ChatGPT plan); it takes real reference images in \

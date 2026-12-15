@@ -39,17 +39,18 @@ check("account card lists bots and has the three actions", () => {
   assert.ok(h.includes('data-id="acc_1"') && h.includes("Bot Mi") && h.includes("Page ID 123"));
   ["check", "repair", "renew"].forEach(a => assert.ok(h.includes('data-act="' + a + '"'), a));
 });
-check("form disables connect without HTTPS and has secret fields as password", () => {
+check("form disables connect without HTTPS and masks its secret fields", () => {
   const off = M.formHtml({ https: false });
   assert.ok(/data-f="go" disabled/.test(off) && off.includes("msc-warn"));
   const on = M.formHtml({ https: true });
   assert.ok(!/data-f="go" disabled/.test(on) && !on.includes("msc-warn"));
-  assert.ok(/data-f="app_secret" type="password"/.test(on) && /data-f="token" type="password"/.test(on));
+  assert.ok(/data-f="app_secret" type="text" data-secret /.test(on) && /data-f="token" type="text" data-secret /.test(on));
 });
 
-// 0.332.0 (owner: "lạc quẻ"): Messenger follows the Connections page's own frame.
+// 0.332.0 (owner: "lạc quẻ"): Messenger follows the Apps page's own frame.
 const fs = require("fs");
-const con = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "console.js"), "utf8");
+// 2026-12-14: the Models page moved from console.js to console-models.js and the Apps page to console-apps.js (lazy groups "models" and "apps").
+const con = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "console-apps.js"), "utf8");
 check("a card in the Available grid, filed under messaging, opening the form", () => {
   const h = M.catCard("Nhắn tin");
   assert.ok(/class="cat-card msc-cat" data-cat="Nhắn tin"/.test(h) && /data-msc-open="1"/.test(h));
@@ -135,14 +136,14 @@ check("card shows the webhook address and verify token to copy", () => {
   const h = M.formHtml({ https: true, webhook_url: "https://j.example/messenger/webhook", verify_token: "vt-123" });
   assert.ok(h.includes('data-copy="https://j.example/messenger/webhook"') && h.includes('data-copy="vt-123"'));
 });
-check("the add-channel form points a channel with a Connections card to it", () => {
+check("the add-channel form points a channel with a Apps-page card to it", () => {
   const conv = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "conversations.js"), "utf8");
   assert.ok(conv.includes("hint.hidden = !k.the_ket_noi") && conv.includes('window.t("ht.the_ket_noi"'));
   assert.ok(conv.includes("window.JavisMessenger.openForm(null)"));
 });
 
 // 0.438.3 (owner, 01/11/2026): picking such a channel shows only the way to its card, no token field, webhook or Save.
-check("a channel with a Connections card hides the token part and Save", () => {
+check("a channel with a Apps-page card hides the token part and Save", () => {
   const conv = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "conversations.js"), "utf8");
   assert.ok(conv.includes("'<div id=\"htTokenPart\">' +"));
   assert.ok(conv.includes('box.querySelector("#htTokenPart").hidden = !!k.the_ket_noi;'));
@@ -157,7 +158,17 @@ check("a channel with a Connections card hides the token part and Save", () => {
 // WhatsApp is not on it: it has its own number, token and webhook, so it stays its own channel.
 check("each Page has Disconnect, in the danger style", () => {
   const h = M.accountHtml({ id: "acc_1", page_id: "123", page_name: "Em Mi", bots: [] });
-  assert.ok(h.includes('class="s-btn-ghost msc-del" type="button" data-act="remove"'));
+  assert.ok(h.includes('class="s-btn-ghost msc-ib msc-del" type="button" data-act="remove"'));
+});
+check("card actions are icon buttons that keep their name for hover and screen readers", () => {
+  const h = M.accountHtml({ id: "acc_1", page_id: "123", page_name: "Em Mi", bots: [] });
+  [["check", "msc.check"], ["repair", "msc.repair"], ["renew", "msc.renew"], ["remove", "msc.remove"]].forEach(([act, key]) => {
+    const m = h.match(new RegExp('<button class="s-btn-ghost msc-ib[^"]*" type="button" data-act="' + act + '" title="([^"]+)" aria-label="([^"]+)">'));
+    assert.ok(m, act);
+    assert.ok(m[1] === m[2] && m[1].length > 0, act);
+  });
+  const t = M.thAccHtml({ id: "t1", username: "shop", bots: [] });
+  ["th_check", "th_renew", "remove"].forEach((a) => assert.ok(new RegExp('msc-ib[^"]*" type="button" data-act="' + a + '" title=').test(t), a));
 });
 {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
@@ -171,20 +182,22 @@ check("each Page has Disconnect, in the danger style", () => {
 }
 
 
-// 0.447.0: Instagram through the same Page login.
-check("Instagram: opt-in tick on the form, sent to the login", () => {
+// Owner 29/11/2026: Instagram and post numbers on every login, no tick; "Messenger only" as the way out.
+check("Instagram and insights: no tick, one note with its (i), asked by default", () => {
   const h = M.formHtml({ https: true }, null);
-  assert.ok(h.includes('data-f-ig="1"') && !/data-f-ig="1" checked/.test(h));
+  assert.ok(!h.includes("data-f-ig") && !h.includes("data-f-insights") && !h.includes('type="checkbox" data-f-'));
+  assert.ok(h.includes("msc.scopes_note") && h.includes("msc.scopes_how"));
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
-  assert.ok(src.includes("instagram: !!(igBox && igBox.checked)"));
+  assert.ok(src.includes("instagram: !basic, insights: !basic"));
 });
-// Issue 1439: post insights, an opt-in tick of its own.
-check("Post insights: opt-in tick on the form with its (i), sent to the login", () => {
-  const h = M.formHtml({ https: true }, null);
-  assert.ok(h.includes('data-f-insights="1"') && !/data-f-insights="1" checked/.test(h));
-  assert.ok(h.includes("msc.insights_tick") && h.includes("msc.insights_tick_how"));
+check("Messenger only: offered while waiting, retires the first login's polling, reuses the typed secret", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "..", "dashboard", "messenger-connect.js"), "utf8");
-  assert.ok(src.includes("insights: !!(insBox && insBox.checked)"));
+  assert.ok(src.includes('data-f="login-basic"') && src.includes("login(form, true)"));
+  assert.ok(src.includes("if (gen !== form._loginGen) return;"));
+  assert.ok(src.includes("(basic && form._lastSecret)"));
+  // the retired loop also stops right after its in-flight poll comes back, and the secret is dropped once done
+  assert.ok(/encodeURIComponent\(r\.state\)\);\n\s*if \(gen !== form\._loginGen\) return;/.test(src));
+  assert.ok((src.match(/form\._lastSecret = "";/g) || []).length >= 2);
 });
 check("Instagram: the Page list names the linked account", () => {
   const h = M.pickHtml([{ id: "1", name: "Shop", ig_username: "shop.vn" }, { id: "2", name: "Kho" }]);
@@ -222,6 +235,36 @@ check("a Threads account row: @username, reply mode, Check, Log in again, Discon
   const h = M.thAccHtml({ id: "t1", username: "shop", comments: "reply", bots: [] });
   assert.ok(h.includes("@shop") && h.includes("data-th-mode") && /value="reply" selected/.test(h));
   ["th_check", "th_renew", "remove"].forEach((a) => assert.ok(h.includes('data-act="' + a + '"'), a));
+});
+
+// Search in the connected Pages dialog (owner, 2026-12-14): a shop with dozens of Pages could only scroll.
+check("fold drops Vietnamese marks and case, d-stroke included", () => {
+  assert.strictEqual(M.fold("Đồ Chơi Teambuilding"), "do choi teambuilding");
+});
+check("a Page is found by name, Page ID, Instagram and bot, not by the comment picker", () => {
+  const t = M.searchText({ id: "a", page_name: "Khung Rạp T&T", page_id: "1214665835053475", app_id: "17129",
+    instagram: { username: "khungrap_tt" }, bots: [{ name: "Chat Bot" }], comments: "inbox" });
+  ["khung rap", "1214665835053475", "khungrap_tt", "chat bot"].forEach((w) => assert.ok(t.includes(w), w));
+  assert.ok(!t.includes("hop thu"));
+});
+check("a Threads account is found by its username", () => {
+  assert.ok(M.searchText({ id: "t1", username: "shop_tt" }).includes("shop_tt"));
+});
+check("typing filters the cards, every word must match, and says when none does", () => {
+  const cards = ["a", "b", "c"].map((id) => ({ dataset: { id: id }, hidden: false }));
+  const none = { hidden: true };
+  const q = { value: "", focus() {} };
+  const m = { querySelector: (s) => (s === ".msc-q" ? q : s === ".msc-none" ? none : null), querySelectorAll: () => cards };
+  M.wireSearch(m, [{ id: "a", page_name: "Khung Rạp Tây Nguyên" }, { id: "b", page_name: "Khung Sự Kiện" }, { id: "c", page_name: "Lều Bạt" }]);
+  q.value = "khung"; q.oninput();
+  assert.deepStrictEqual(cards.map((c) => c.hidden), [false, false, true]);
+  q.value = "khung tay"; q.oninput();
+  assert.deepStrictEqual(cards.map((c) => c.hidden), [false, true, true]);
+  assert.strictEqual(none.hidden, true);
+  q.value = "khong co"; q.oninput();
+  assert.ok(cards.every((c) => c.hidden) && none.hidden === false);
+  q.value = ""; q.oninput();
+  assert.ok(cards.every((c) => !c.hidden) && none.hidden === true);
 });
 
 if (fails) { console.log("\n" + fails + " FAILED"); process.exit(1); }

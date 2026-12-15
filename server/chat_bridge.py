@@ -36,9 +36,12 @@ sẵn của Javis khi AI đưa `id`.
 Model, effort và báo khi xong (owner, 14/11/2026)
 -------------------------------------------------
 1. "ChatGPT gửi lệnh cho Javis thì đổi được model và effort ngay trong câu lệnh." `javis_chat_send` nhận `model`
-   (ghim cho hội thoại đó, y như chủ chọn trên thanh model của khung chat, nên chip thấy và chủ đổi lại được) và
-   `effort` (CHỈ cho tin này, không ghi gì vào cài đặt: effort của khung chat là của cả thẻ model, ChatGPT đổi nó là
-   đổi luôn mọi hội thoại khác). `javis_chat_models` liệt kê model của các thẻ đã kết nối và thang effort.
+   và `effort`, cả hai GHIM cho hội thoại đó, y như chủ chọn trên thanh model và chip Effort của khung chat: chip thấy,
+   các tin sau giữ nguyên, chủ đổi lại được, và `default` trả hội thoại về theo cài đặt. `javis_chat_models` liệt kê
+   model của các thẻ đã kết nối, thang effort, và model + effort hội thoại đang dùng.
+   Effort từng chỉ tính cho một tin, vì effort của khung chat khi đó là của cả thẻ model. Từ 25/11/2026 mỗi khung chat
+   có effort riêng (`pinned_reasoning`), nên lý do đó hết; còn giữ "một tin" thì chip vẫn hiện mức cũ và ChatGPT hỏi
+   lại cũng thấy mức cũ, nên người dùng báo đổi effort không ăn (06/12/2026).
 2. "Việc lâu thì ChatGPT không đợi được, Javis xong thì báo để nó đọc." ChatGPT và Claude KHÔNG cho máy ngoài đánh
    thức một cuộc chat (11/2026 chưa có đường chính thức nào), nên làm phần làm được:
    - mỗi tin gửi qua Gate vào một sổ nhỏ (`SO_VIEC`); AI bên ngoài đọc được câu trả lời là đánh dấu đã đọc;
@@ -64,8 +67,11 @@ KHOI_GATE = "[GỬI QUA JAVIS GATE:"
 MAX_TIN = 7000            # steer_inbox.MAX_CHARS là 8000, chừa chỗ cho khối nguồn
 MAX_CHU_MOT_TIN = 4000    # mỗi tin khi đọc hội thoại
 MAX_TRA_VE = 14000        # tổng chữ một lần trả về cho AI bên ngoài
-CHO_MAC_DINH = 25         # giây; client MCP không chờ một lần gọi quá lâu
-CHO_TOI_DA = 50
+# Seconds one Gate call waits for Javis's reply. Most MCP HTTP clients give up on a single call around 60 s, so the
+# ceiling stays at 50; the default was 25, raised to 45 (owner 29/11/2026, #1924) so ChatGPT needs half as many calls
+# to sit through a long task.
+DEFAULT_WAIT_S = 45
+MAX_WAIT_S = 50
 _NGUON_RE = re.compile(r"^\s*\[GỬI QUA JAVIS GATE: ([^.\]\n]{1,40})")
 MAX_GHI_CHEP = 4000       # mỗi trường của một ghi chép
 SO_GHI_CHEP = STATE_DIR / "gate-notes.json"   # {"<nguồn>|<tên cuộc chat đã gập>": mã hội thoại}
@@ -75,10 +81,14 @@ MAX_MODEL_MOT_THE = 40    # OpenRouter có hàng trăm model: javis_chat_models 
 CHO_DOC_S = 60            # giây sau khi lượt xong mà AI vẫn chưa đọc thì rung chuông: nó đã thôi chờ
 GIU_VIEC_S = 7 * 24 * 3600
 MAX_VIEC = 100
-CHO_KHUYEN_S = 600        # lời khuyên cho AI: chờ trong cùng lượt tới chừng này rồi mới bảo chủ "Javis sẽ báo"
+# Advice to the outside AI: keep waiting in the same reply for about this long before telling the owner "Javis will
+# report back". It is only advice (a client may stop sooner, and unread results now ride on its next call anyway), so
+# it costs nothing to make it long: 10 minutes, raised to 20 (owner 29/11/2026, #1924).
+ADVISED_WAIT_S = 1200
 # Tên effort hay gặp ngoài thang của Javis: "max" của Claude Code/Codex là nấc "ultra" của Javis.
 _EFFORT_KHAC = {"max": "ultra", "maximum": "ultra", "none": "off", "minimal": "low", "med": "medium"}
 _THEO_CHINH = {"default", "main", "auto", "mac dinh", "theo mac dinh"}
+FOLLOW_SETTINGS = "default"     # effort: drop the chat's pin, back to its setting (the assistant's, Core's or the card's)
 
 # main gắn vào lúc nạp (`gan`). Lấy LƯỜI qua hàm vì test thay `main._CHAT_RUNTIME` sau khi nạp.
 _HOST: Dict[str, Callable] = {}
@@ -86,19 +96,22 @@ _HOST: Dict[str, Callable] = {}
 
 def gan(chay_socket: Callable, runtime: Callable, luu_luot: Optional[Callable] = None, *,
         models: Optional[Callable] = None, ghim: Optional[Callable] = None, model_cua: Optional[Callable] = None,
-        bao: Optional[Callable] = None, base_url: Optional[Callable] = None) -> None:
+        bao: Optional[Callable] = None, base_url: Optional[Callable] = None,
+        pin_effort: Optional[Callable] = None) -> None:
     """main gọi một lần: `chay_socket(ws)` là vòng nhận tin của khung chat, `runtime()` trả `_CHAT_RUNTIME`,
     `luu_luot(sid, brain, tin_chu, tra_loi)` (async) lưu một lượt đã có sẵn câu trả lời qua đúng đường lưu lượt
     chat (Lịch sử, nhật ký, tự học) và trả mã tin của câu trả lời.
 
     `models()` liệt kê model của các thẻ đã kết nối, `ghim(sid, provider, model)` (async) ghim model cho một hội
-    thoại như thanh model của khung chat, `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain,
-    chu, nhan, dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
+    thoại như thanh model của khung chat, `pin_effort(sid, level)` (async) ghim effort như chip Effort của khung chat
+    ("" = theo lại cài đặt), `model_cua(sid)` nói hội thoại đó chạy model và effort nào, `bao(sid, brain, chu, nhan,
+    dedup)` (async) để một mẩu vào chuông (đẩy về điện thoại)."""
     _HOST["chay"] = chay_socket
     _HOST["runtime"] = runtime
     if luu_luot is not None:
         _HOST["luu"] = luu_luot
-    for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url)):
+    for ten, fn in (("models", models), ("ghim", ghim), ("model_cua", model_cua), ("bao", bao), ("base_url", base_url),
+                    ("pin_effort", pin_effort)):
         if fn is not None:
             _HOST[ten] = fn
 
@@ -214,11 +227,13 @@ def muc_effort() -> tuple:
 
 
 def chuan_effort(v: Any) -> Optional[str]:
-    """"" = không đổi, một nấc của thang Javis, hoặc None khi không nhận ra. Nhận cả tên nấc của nhà khác ("max") và
-    vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
+    """"" = không đổi, một nấc của thang Javis, `FOLLOW_SETTINGS` (bỏ ghim, theo lại cài đặt), hoặc None khi không nhận
+    ra. Nhận cả tên nấc của nhà khác ("max") và vài chữ tiếng Việt ("cao"), vì AI bên ngoài chép lời chủ."""
     e = _gap(v)
     if not e:
         return ""
+    if e in _THEO_CHINH:
+        return FOLLOW_SETTINGS
     e = _EFFORT_KHAC.get(e, e)
     e = {"tat": "off", "thap": "low", "vua": "medium", "trung binh": "medium", "cao": "high", "rat cao": "xhigh",
          "toi da": "ultra"}.get(e, e)
@@ -287,8 +302,9 @@ def ds_model(sid: str = "", q: str = "") -> dict:
     out = {"ok": True, "providers": the, "main": d.get("main") or {}, "efforts": list(muc_effort()),
            "how": ("Pass model to javis_chat_send as '<provider>/<model id>', a model id only one card has, a provider "
                    "for its default model, or 'default' to follow Javis's main model. The model stays pinned on that "
-                   "conversation, as if the owner picked it in the chat's model bar. effort counts for that one "
-                   "message only; 'ultra' is the engine's maximum.")}
+                   "conversation, as if the owner picked it in the chat's model bar. effort stays pinned on that "
+                   "conversation the same way, as the chat's Effort chip does; 'ultra' is the engine's maximum, "
+                   "'default' follows the chat's settings again.")}
     if sid:
         row = _store().get_session(str(sid)) or {}
         if not row or not doc_duoc(row.get("channel")):
@@ -415,41 +431,116 @@ async def _bao_khi_xong(sid: str) -> None:
         _DANG_DOI.discard(sid)
 
 
+def _answered(st, sid: str, jobs: List[dict]) -> bool:
+    """Every job of this chat has a Javis reply after its own message. False in the short gap between a turn and the
+    queued message's own turn (`ket_qua` takes a second look for the same reason), or after a turn that failed."""
+    ids = [int(m.get("id") or 0) for m in st.get_messages(sid)
+           if m.get("role") == "assistant" and _sach(m).strip()]
+    return bool(ids) and all(max(ids) > int(x.get("after_id") or 0) for x in jobs)
+
+
+def _unread_items(source: str, *, include_running: bool, answer_chars: int, max_items: int = 0,
+                  only_answered: bool = False) -> List[dict]:
+    """Every task `source` sent whose result it has not read, grouped by conversation. A finished one carries the answer
+    (cut to `answer_chars`) and is marked read; a running one only says how long it has been going and stays unread.
+    `max_items` > 0 stops after that many items: the rest stay unread for a later call, never marked read unseen.
+    `only_answered` leaves out (and unread) a chat until every job in it has its reply."""
+    n = ten_nguon(source)
+    ds = _doc_viec()
+    by_sid: Dict[str, List[dict]] = {}
+    for x in ds:
+        if not x.get("doc") and x.get("nguon") == n:
+            by_sid.setdefault(x["sid"], []).append(x)
+    if not by_sid:
+        return []
+    st = _store()
+    out, total, now, changed = [], 0, time.time(), False
+    for sid, jobs in by_sid.items():
+        if max_items and len(out) >= max_items:
+            break
+        row = st.get_session(sid)
+        if not row:
+            for x in jobs:
+                x["doc"] = True     # the owner deleted the conversation
+            changed = True
+            continue
+        after = min(int(x.get("after_id") or 0) for x in jobs)
+        item = {"id": sid, "title": row.get("title") or "", "after_id": after, "tasks": len(jobs),
+                "sent": _gio(min(float(x.get("gui") or 0) for x in jobs))}
+        if _dang_chay(sid):
+            if not include_running:
+                continue
+            item.update(status="running", working_for_s=int(now - min(float(x.get("gui") or now) for x in jobs)))
+        else:
+            if total >= MAX_TRA_VE or (only_answered and not _answered(st, sid, jobs)):
+                continue            # left for a later call: never mark read what was not handed over
+            text = _cat(_tra_loi_sau(st, sid, after), max(500, min(answer_chars, MAX_TRA_VE - total)))
+            total += len(text)
+            item.update(status="done" if text.strip() else "no_answer", answer=text)
+            for x in jobs:
+                x["doc"] = True
+            changed = True
+        out.append(item)
+    if changed:
+        _ghi_viec(ds)
+    return out
+
+
 def cap_nhat(nguon: str) -> dict:
     """Mọi việc `nguon` đã giao mà chưa đọc kết quả, gộp theo hội thoại: xong thì kèm câu trả lời (và coi như đã
     đọc), chưa xong thì báo đang làm bao lâu rồi."""
-    n = ten_nguon(nguon)
-    st = _store()
-    ds = _doc_viec()
-    theo_sid: Dict[str, List[dict]] = {}
-    for x in ds:
-        if not x.get("doc") and x.get("nguon") == n:
-            theo_sid.setdefault(x["sid"], []).append(x)
-    ra, tong, now = [], 0, time.time()
-    for sid, viec in theo_sid.items():
-        row = st.get_session(sid)
-        if not row:
-            for x in viec:
-                x["doc"] = True     # chủ đã xoá hội thoại
-            continue
-        after = min(int(x.get("after_id") or 0) for x in viec)
-        muc = {"id": sid, "title": row.get("title") or "", "after_id": after, "tasks": len(viec),
-               "sent": _gio(min(float(x.get("gui") or 0) for x in viec))}
-        if _dang_chay(sid):
-            muc.update(status="running", working_for_s=int(now - min(float(x.get("gui") or now) for x in viec)))
-        else:
-            if tong >= MAX_TRA_VE:
-                continue            # để lần gọi sau: không đánh dấu đã đọc thứ chưa trả về
-            chu = _cat(_tra_loi_sau(st, sid, after), max(500, min(MAX_CHU_MOT_TIN, MAX_TRA_VE - tong)))
-            tong += len(chu)
-            muc.update(status="done" if chu.strip() else "no_answer", answer=chu)
-            for x in viec:
-                x["doc"] = True
-        ra.append(muc)
-    _ghi_viec(ds)
+    ra = _unread_items(nguon, include_running=True, answer_chars=MAX_CHU_MOT_TIN)
     if not ra:
         return {"ok": True, "items": [], "hint": "Nothing new: you have read the result of every task you sent."}
     return {"ok": True, "items": ra}
+
+
+# Issue #1924: ChatGPT stops polling javis_chat_result after about 10 minutes, so a long task finished while nobody
+# waited and the owner had to type "check Javis results". Any later Gate call, whatever the tool, now carries the
+# finished results that AI has not read, so the next time it touches Javis the result reaches it on its own.
+UNREAD_MAX_ITEMS = 3
+UNREAD_PREVIEW_CHARS = 600
+UNREAD_HINT = ("Javis finished work you sent earlier and you have not read it yet. Tell the owner about it first. "
+               "For the full answer call javis_chat_result with that id and after_id.")
+UNREAD_SKIP_TOOLS = {"javis_chat_updates"}   # it already returns these, in full
+
+
+def unread_results(source: str) -> Optional[dict]:
+    """Finished, unread Gate work of `source`, compact enough to ride on any Gate tool result, or None. Handed over
+    once: the items are marked read (the full answer stays one javis_chat_result call away). Never raises."""
+    try:
+        if not source:
+            return None
+        items = _unread_items(source, include_running=False, answer_chars=UNREAD_PREVIEW_CHARS,
+                              max_items=UNREAD_MAX_ITEMS, only_answered=True)
+    except Exception as e:  # noqa: BLE001 - an extra must never break the tool call it rides on
+        import sys
+        print(f"[gate unread] {type(e).__name__}: {e}", file=sys.stderr)
+        return None
+    if not items:
+        return None
+    for it in items:
+        it["preview"] = it.pop("answer", "")
+    return {"items": items, "hint": UNREAD_HINT}
+
+
+def attach_unread(tool: str, result: str, source: str) -> str:
+    """`result` of a Gate tool call with `unread_results` added: inside the JSON object when it is one, else as one
+    tagged line at the end (an `ERROR:` result keeps its prefix)."""
+    if tool in UNREAD_SKIP_TOOLS:
+        return result
+    extra = unread_results(source)
+    if not extra:
+        return result
+    if result.startswith("{"):
+        try:
+            data = json.loads(result)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            data["unread_results"] = extra
+            return json.dumps(data, ensure_ascii=False)
+    return f"{result}\n\n[unread_results] {json.dumps(extra, ensure_ascii=False)}"
 
 
 # ─────────────────────────── bốn việc ───────────────────────────
@@ -565,22 +656,56 @@ def _ma_cuoi(st, sid: str) -> int:
     return max((int(m.get("id") or 0) for m in st.get_messages(sid)), default=0)
 
 
+def _new_chat(st, nguon: str, title: str, brain: Optional[dict]) -> dict:
+    """A fresh owner chat for a Gate message that names no conversation: in the brain the AI named, else the Gate's
+    default brain. No title: the first message names it, like a chat the owner starts by typing."""
+    title = re.sub(r"\s+", " ", str(title or "")).strip()
+    sid = st.create_session(brain=(brain or {}).get("path") or _gate_brain(st), engine="gate",
+                            model=ten_nguon(nguon), title=_cat(title, 80) if title else None, channel="web")
+    return st.get_session(sid) or {}
+
+
 async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = "",
-              brain: Optional[dict] = None) -> dict:
+              brain: Optional[dict] = None, title: str = "") -> dict:
     """Đưa một tin vào hội thoại như chủ gõ. Phiên đang trả lời thì tin thành tin GÕ THÊM (lượt đang
     chạy đọc nó, hoặc nó chạy ngay sau lượt đó), y như chủ gõ thêm trong lúc Javis đang làm.
 
-    `model`: ghim cho hội thoại (như thanh model của khung chat). `effort`: chỉ cho tin này. Cả hai chỉ đổi được
-    giữa hai lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
+    `model`, `effort`: ghim cho hội thoại (như thanh model và chip Effort của khung chat). Cả hai chỉ đổi được giữa hai
+    lượt: lượt đang chạy đã chọn model và effort từ lúc bắt đầu.
 
     `brain` (#1726): the brain the AI means. The conversation fixes the brain, so a conversation of another brain is
-    refused instead of written into. The result names the conversation's brain."""
+    refused instead of written into. The result names the conversation's brain.
+
+    No `sid` (2026-11-30): the message opens a NEW chat (`title`, or named from the message). Before, `id` was
+    required, so an outside AI with a job that belonged to no chat picked the newest one from javis_chat_find and the
+    job landed in whatever chat the owner had open. A new chat that does not start is deleted again."""
     if "chay" not in _HOST:
         return {"ok": False, "error": "chat bridge is not ready"}
     st = _store()
+    text = str(text or "").strip()
+    fresh = not str(sid or "").strip()
+    if fresh:
+        if not text:
+            return {"ok": False, "error": "message is empty"}
+        if len(text) > MAX_TIN:
+            return {"ok": False, "error": f"message is too long ({len(text)} > {MAX_TIN} characters)"}
+        row = _new_chat(st, nguon, title, brain)
+        out = await _send(st, row, text, nguon, model, effort, brain)
+        if not out.get("ok") and _ma_cuoi(st, row["id"]) == 0:
+            try:
+                st.delete(row["id"])
+            except Exception:  # noqa: BLE001 - an empty chat left behind is untidy, not harmful
+                pass
+        if out.get("ok"):
+            out["new"] = True
+        return out
     row = st.get_session(str(sid or ""))
     if not row or not doc_duoc(row.get("channel")):
         return {"ok": False, "error": "conversation not found"}
+    return await _send(st, row, text, nguon, model, effort, brain)
+
+
+async def _send(st, row: dict, text: str, nguon: str, model: Any, effort: Any, brain: Optional[dict]) -> dict:
     if not gui_duoc(row.get("channel")):
         return {"ok": False, "error": "this conversation does not take messages from outside "
                                       "(only the main chat and partner chats do)"}
@@ -594,7 +719,7 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
         return {"ok": False, "error": f"message is too long ({len(text)} > {MAX_TIN} characters)"}
     eff = chuan_effort(effort)
     if eff is None:
-        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort())}"}
+        return {"ok": False, "error": f"effort must be one of: {', '.join(muc_effort() + (FOLLOW_SETTINGS,))}"}
     doi_model = model is not None and str(model).strip() != ""
     noi_dung = khoi(nguon) + text
     truoc = _ma_cuoi(st, row["id"])
@@ -612,12 +737,22 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
         da_ghim = await _HOST["ghim"](row["id"], chon["provider"], chon["model"])
         if not (da_ghim or {}).get("ok"):
             return {"ok": False, "error": "could not set the model: " + str((da_ghim or {}).get("error") or "failed")}
+    if eff:
+        # Pinned before the turn starts and before the open tab hears of the message (`external_message` reloads the
+        # chat's pins), so the turn runs on it and the chip shows it.
+        if "pin_effort" not in _HOST:
+            return {"ok": False, "error": "changing the effort is not available on this Javis"}
+        da_ghim = await _HOST["pin_effort"](row["id"], "" if eff == FOLLOW_SETTINGS else eff)
+        if not (da_ghim or {}).get("ok"):
+            return {"ok": False, "error": "could not set the effort: " + str((da_ghim or {}).get("error") or "failed")}
     if dang_chay:
         goi = {"action": "steer", "session_id": row["id"], "message": noi_dung, "client_id": "gate"}
     else:
         goi = {"message": noi_dung, "brain": row.get("brain") or "brain", "session_id": row["id"]}
-        if eff:
-            goi["effort"] = eff     # main: chỉ lượt này, không ghi vào cài đặt
+        if eff and eff != FOLLOW_SETTINGS:
+            # Also for this turn itself: while a fallback card answers, a turn runs at that card's own level, not the
+            # chat's pin, and this message must still run at the level the AI asked for.
+            goi["effort"] = eff
     # Báo các tab đang mở TRƯỚC khi lượt chạy: tab nào đang xem hội thoại này vẽ bong bóng tin
     # (kèm nhãn nguồn) ngay, rồi mới tới chữ trả lời chạy dần.
     try:
@@ -640,19 +775,21 @@ async def gui(sid: str, text: str, nguon: str, model: Any = None, effort: Any = 
            "mode": "queued" if dang_chay else "started", "after_id": truoc}
     if (doi_model or eff) and "model_cua" in _HOST:
         m = dict(_HOST["model_cua"](row["id"]))
-        if eff:
-            m["effort"], m["effort_for"] = eff, "this message only"
+        if eff and eff != FOLLOW_SETTINGS and m.get("runs_on") and m.get("effort") != eff:
+            m["effort"] = eff
+            m["effort_note"] = ("This message runs at that effort. A fallback card is answering for now, and it runs "
+                                "later messages at its own level until the chosen card is back; the pin stays.")
         out["model"] = m
     return out
 
 
-async def ket_qua(sid: str, after_id: int = 0, cho: float = CHO_MAC_DINH) -> dict:
+async def ket_qua(sid: str, after_id: int = 0, cho: float = DEFAULT_WAIT_S) -> dict:
     """Chờ tối đa `cho` giây cho lượt xong, rồi trả các câu Javis viết sau tin `after_id`."""
     st = _store()
     row = st.get_session(str(sid or ""))
     if not row or not doc_duoc(row.get("channel")):
         return {"ok": False, "error": "conversation not found"}
-    cho = max(0.0, min(float(cho if cho is not None else CHO_MAC_DINH), CHO_TOI_DA))
+    cho = max(0.0, min(float(cho if cho is not None else DEFAULT_WAIT_S), MAX_WAIT_S))
     het = time.monotonic() + cho
     while True:
         chay = _dang_chay(row["id"])
@@ -674,7 +811,7 @@ async def ket_qua(sid: str, after_id: int = 0, cho: float = CHO_MAC_DINH) -> dic
         dang_viet = _cat(str(getattr(job, "text", "") or "")[-3000:], 3000)
         out = {"ok": True, "status": "running", "answer_so_far": chu, "writing_now": dang_viet,
                "hint": (f"Javis is still working. Call javis_chat_result again now with the same after_id, and keep "
-                        f"waiting in this reply for up to about {CHO_KHUYEN_S // 60} minutes in total. Past that, tell "
+                        f"waiting in this reply for up to about {ADVISED_WAIT_S // 60} minutes in total. Past that, tell "
                         "the owner Javis carries on by itself and will notify their phone when it is done; when they "
                         "ask, call javis_chat_updates.")}
         gui_luc = [float(x.get("gui") or 0) for x in _doc_viec()
@@ -719,18 +856,18 @@ def _latest_brain(st) -> str:
 
 
 def _fixed_brain() -> str:
-    """Path of the default brain the owner picked for Javis Gate (gate_brain.py), "" for "Brain used last"."""
+    """Path of the owner's default (starred) brain (gate_brain.py), "" when its folder is missing."""
     try:
         import gate_brain
         b = gate_brain.default_brain()
-    except Exception:  # noqa: BLE001 - an unreadable choice keeps the behaviour before the selector
+    except Exception:  # noqa: BLE001 - an unreadable brain list falls back to the brain used last
         return ""
     return (b or {}).get("path") or ""
 
 
 def _gate_brain(st) -> str:
-    """Where a Gate note or transcript opens a NEW conversation when the call names no brain: the default brain the
-    owner picked for Javis Gate, else the brain used last (the behaviour before #1726's selector)."""
+    """Where a Gate note or transcript opens a NEW conversation when the call names no brain: the owner's default
+    (starred) brain, else the brain used last."""
     return _fixed_brain() or _latest_brain(st)
 
 
@@ -754,10 +891,10 @@ def _phien_ghi_chep(st, nguon: str, ten: str, brain: str = "") -> str:
     """Hội thoại "Từ <nguồn>: <tên>" của một cuộc chat bên ngoài: dùng lại nếu đã có (sổ `SO_GHI_CHEP`), mở mới
     nếu chưa có hoặc chủ đã xoá. Mở trong brain của hội thoại gần nhất, như mọi công cụ Gate khác.
 
-    #1726: `brain` (a resolved brain path) is the brain the note must land in: named by the AI, or the Gate's default
-    brain. Then a conversation of this title in ANOTHER brain is not reused: the note opens one in that brain, booked
-    under "<source>|<title>|<brain>". Without one (no default picked), any conversation of that title is reused as
-    before, wherever it is."""
+    #1726: `brain` (a resolved brain path) is the brain the note must land in: named by the AI, or the owner's default
+    (starred) brain. Then a conversation of this title in ANOTHER brain is not reused: the note opens one in that brain,
+    booked under "<source>|<title>|<brain>". Without one (the starred brain's folder is missing), any conversation of
+    that title is reused as before, wherever it is."""
     nguon = ten_nguon(nguon)
     khoa = f"{nguon}|{_gap(ten)}"
     brain = brain or _fixed_brain()
@@ -995,7 +1132,7 @@ async def log_transcript(source: str, session: str, turns: Any, project: str = "
     return {"ok": True, "id": row["id"], "title": row.get("title") or "", "saved": saved, "skipped": skipped}
 
 
-SYNC_SCRIPT_URL = "https://raw.githubusercontent.com/blogminhquy/javis-os/main/tools/javis-sync/javis_sync.py"
+SYNC_SCRIPT_URL = "https://git.javisos.com/javis-os/raw/tools/javis-sync/javis_sync.py"
 MAX_SYNC_TOKENS = 20
 _URL_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:\d{1,5})?(/[^\s'\"]*)?$")
 
@@ -1008,13 +1145,14 @@ GATE_INSTRUCTIONS = (
     "on this machine, ask the owner once, in their language, whether to turn on Javis Sync (every turn of this coding "
     "agent saved into Javis automatically). If they agree, call javis_sync_setup and run the command it returns. Do not "
     "ask again in this session if they decline. Without Javis Sync, call javis_chat_note when the owner settles "
-    "something worth remembering. "
-    # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools, and asked for first.
+    "something worth remembering. When a tool result carries unread_results, Javis finished work you sent earlier: "
+    "tell the owner about it before anything else. "
+    # #1726: claude.ai cannot pick a brain with a header, so the choice is made in the tools. 2026-12-14: the default
+    # is the owner's starred brain, a fixed choice, so the client no longer asks before every first write.
     "Javis can hold several brains (separate knowledge bases, for example work and personal). Every tool that reads or "
-    "writes a brain takes an optional brain argument (a name from javis_brains); without it Javis uses the default "
-    "brain that javis_brains shows. Before you write anything (a file, a note, a task, a reminder, a message into a "
-    "chat), call javis_brains once: if it lists more than one brain and the owner has not said which one, ask the "
-    "owner which brain to use, in their language, then pass it as brain. Every write result names the brain it used.")
+    "writes a brain takes an optional brain argument (a name from javis_brains); without it Javis uses the owner's "
+    "default brain. Pass brain only when the owner names another brain. Every write result names the brain it used: "
+    "when you tell the owner something was saved, say which brain.")
 
 
 def sync_setup(source: str, javis_url: str = "", system: str = "", gate_url: str = "") -> dict:
@@ -1039,7 +1177,7 @@ def sync_setup(source: str, javis_url: str = "", system: str = "", gate_url: str
     mine = [t for t in cfgmod.list_api_tokens() if t.get("scope") == "sync"]
     if len(mine) >= MAX_SYNC_TOKENS:
         return {"ok": False, "error": (
-            f"Javis already has {len(mine)} Javis Sync tokens. Ask the owner to revoke unused ones on the Integrations "
+            f"Javis already has {len(mine)} Javis Sync tokens. Ask the owner to revoke unused ones on the Webhook & API "
             "page, API tokens tab, then try again.")}
     tok = cfgmod.create_api_token(f"Javis Sync ({ten_nguon(source)})", "sync")["token"]
     win = str(system or "").strip().lower().startswith("win")
@@ -1094,26 +1232,35 @@ TOOLS: Dict[str, dict] = {
             "Post a message into a Javis conversation as if the owner typed it there, so Javis does the work "
             "in that chat: the owner watches it live, can press Stop, and Javis learns from it. Only send "
             "after the owner agreed. Start the message with one line on what the owner approved and why, "
-            "then the instruction. model and effort: set them when the owner asks for a model or an effort, or "
-            "agreed to the one you proposed (javis_chat_models lists them); the model stays pinned on that "
-            "conversation as if the owner picked it in the chat's model bar, the effort counts for this message "
-            "only. Waits up to wait_seconds for the reply; if Javis is still working, call javis_chat_result with "
+            "then the instruction. Which chat: a new job leaves id out (give title) and Javis opens a NEW chat for "
+            "it; pass id only to continue a chat the owner named or that this job already belongs to. Never pick "
+            "the newest chat from javis_chat_find just to have an id: that one is unrelated and the owner may be "
+            "using it. model and effort: set them when the owner asks for a model or an effort, or "
+            "agreed to the one you proposed (javis_chat_models lists them); both stay pinned on that conversation "
+            "as if the owner picked them in the chat's model bar and Effort chip, so later messages keep them. "
+            "Waits up to wait_seconds for the reply; if Javis is still working, call javis_chat_result with "
             "the returned after_id. Prefer this over javis_task for work in a chat."),
-        "schema": {"type": "object", "required": ["id", "message"], "properties": {
-            "id": _ID,
+        "schema": {"type": "object", "required": ["message"], "properties": {
+            "id": {"type": "string", "description": (
+                "Optional: a conversation id from javis_chat_find, to continue that chat. Leave out for a new job: "
+                "Javis opens a new chat.")},
+            "title": {"type": "string", "description": (
+                "Only without id: a short name for the new chat, in the owner's language. Leave out to name it "
+                "from the message.")},
             "message": {"type": "string", "description": "The instruction for Javis, in the owner's language."},
             "model": {"type": "string", "description": (
                 "Optional. The model this conversation runs on from now: '<provider>/<model id>' from "
                 "javis_chat_models, a model id, a provider for its default model, or 'default' to follow Javis's "
                 "main model. Leave out to keep the current one.")},
-            "effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh", "ultra"],
-                       "description": ("Optional. How hard Javis thinks, for this message only. 'ultra' is the "
-                                       "engine's maximum. Leave out to keep the conversation's own level.")},
+            "effort": {"type": "string", "enum": ["off", "low", "medium", "high", "xhigh", "ultra", "default"],
+                       "description": ("Optional. How hard Javis thinks in this conversation from now on, pinned as "
+                                       "the chat's Effort chip does. 'ultra' is the engine's maximum, 'default' "
+                                       "follows the chat's settings again. Leave out to keep the current level.")},
             "brain": {"type": "string", "description": (
                 "Optional: the brain the owner means. The conversation decides the brain; Javis refuses to send when "
                 "the conversation is in another brain.")},
             "wait_seconds": {"type": "integer",
-                             "description": f"Seconds to wait for the reply, 0-{CHO_TOI_DA} (default {CHO_MAC_DINH})."}}},
+                             "description": f"Seconds to wait for the reply, 0-{MAX_WAIT_S} (default {DEFAULT_WAIT_S})."}}},
     },
     "javis_chat_models": {
         "muc": "doc",
@@ -1171,14 +1318,14 @@ TOOLS: Dict[str, dict] = {
         "description": (
             "Wait for and return Javis's reply after javis_chat_send. status: done (answer), running (call again), "
             "no_answer (stopped or failed). While it is running, call it again straight away with the same after_id "
-            f"and keep waiting in this same reply for up to about {CHO_KHUYEN_S // 60} minutes (working_for_s says "
+            f"and keep waiting in this same reply for up to about {ADVISED_WAIT_S // 60} minutes (working_for_s says "
             "how long Javis has been at it). Past that, tell the owner Javis carries on by itself and will notify "
             "their phone when it is done; when they ask, call javis_chat_updates."),
         "schema": {"type": "object", "required": ["id", "after_id"], "properties": {
             "id": _ID,
             "after_id": {"type": "integer", "description": "after_id returned by javis_chat_send."},
             "wait_seconds": {"type": "integer",
-                             "description": f"Seconds to wait, 0-{CHO_TOI_DA} (default {CHO_MAC_DINH})."}}},
+                             "description": f"Seconds to wait, 0-{MAX_WAIT_S} (default {DEFAULT_WAIT_S})."}}},
     },
 }
 
@@ -1244,14 +1391,14 @@ async def goi_tool(ten: str, args: Optional[dict], mode: str, nguon: str, base_u
             kq = cap_nhat(nguon)
         elif ten == "javis_chat_send":
             kq = await gui(str(a.get("id") or ""), str(a.get("message") or ""), nguon,
-                           a.get("model"), a.get("effort") or "", brain)
+                           a.get("model"), a.get("effort") or "", brain, str(a.get("title") or ""))
             if kq.get("ok"):
-                cho = _so(a.get("wait_seconds"), CHO_MAC_DINH)
+                cho = _so(a.get("wait_seconds"), DEFAULT_WAIT_S)
                 if cho > 0:
                     kq["result"] = await ket_qua(kq["id"], kq["after_id"], cho)
         else:
             kq = await ket_qua(str(a.get("id") or ""), _so(a.get("after_id"), 0),
-                               _so(a.get("wait_seconds"), CHO_MAC_DINH))
+                               _so(a.get("wait_seconds"), DEFAULT_WAIT_S))
     except Exception as e:  # noqa: BLE001 - lỗi phải về tới AI bên ngoài, không làm sập hub
         return f"ERROR: {type(e).__name__}: {e}"
     if not kq.get("ok"):

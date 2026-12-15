@@ -19,6 +19,7 @@ from pathlib import Path
 import mcp_catalog
 import localefmt
 import secrets_store
+import source_address
 import config as cfgmod
 from config import STATE_DIR
 
@@ -228,14 +229,18 @@ def reuse_client_fields(target_con, fields, from_cid, keys=None):
     return out
 
 
-def holds_last_key(conn_id):
+def holds_last_key(conn_id, leaving=()):
     """True when this connection holds a reusable sign-in key (REUSABLE_KEY_SETS) that no other connection of its
     key family holds.
 
     Google shows a client secret, and a service account key, only once, when it is made. If the owner deletes the
     last connection that holds it, nothing can bring it back, so the delete dialog says so before it happens
     (purge.plan_connection). Compares the decrypted values here on the server and returns only yes or no: no key
-    ever reaches the browser."""
+    ever reaches the browser.
+
+    `leaving`: ids of other connections deleted in the same action (several accounts ticked on the Apps page).
+    They do not count as holders, so two accounts that share a key and go together are both told it is the last
+    copy."""
     d = _load()
     c = _find(d, conn_id)
     if not c:
@@ -245,10 +250,11 @@ def holds_last_key(conn_id):
         return False
     mine = connection_secrets(conn_id)
     unshared = [s for s in REUSABLE_KEY_SETS if all(mine.get(k) for k in s)]
+    gone = set(leaving or ())
     for other in d["connections"]:
         if not unshared:
             break
-        if other.get("id") == conn_id:
+        if other.get("id") == conn_id or other.get("id") in gone:
             continue
         if mcp_catalog.key_family(mcp_catalog.get(other.get("connector_id"))) != family:
             continue
@@ -555,10 +561,13 @@ def resolved(enabled_only=True):
                     and con.get("command")):
                 lenh, args = con["command"], list(con.get("args") or [])
                 break
+        # Addresses saved before Javis moved to git.javisos.com (0.685.0) still name GitHub: start from the new one.
+        args = [source_address.rewrite(a) for a in args]
         env = secrets_store.decrypt_map(c.get("env") or {})
         if con:
             for k, v in mcp_catalog.build_env(con, secrets).items():
                 env.setdefault(k, v)
+        env = {k: source_address.rewrite(v) for k, v in env.items()}
         # Connector tự giữ token OAuth RIÊNG bên ngoài Javis (vd workspace-mcp cache ở
         # ~/.google_workspace_mcp/credentials). Để mặc định thì mọi tài khoản dùng chung một
         # kho, và Javis KHÔNG có đường nào dọn - xoá kết nối rồi thêm lại vẫn xài đúng token cũ,

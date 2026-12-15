@@ -349,6 +349,62 @@ def restore_local_changes(stash_oid):
     return False, detail
 
 
+# Runtime state the server writes into STATE_DIR (server/ by default) but that older releases tracked in git (#2090).
+# Releases kept committing new copies, so the stash of a running install conflicted with the release on every update.
+# Only these exact paths are handled; a conflict on any other file keeps the stash behaviour above.
+RUNTIME_STATE_FILES = (
+    "server/engine_down_notified.json",
+    "server/mcp-stdio-pids.json",
+    "server/push_policy.json",
+)
+
+
+def set_aside_runtime_state():
+    """Keep this machine's copy of each tracked runtime state file out of the stash and the merge.
+
+    Return {path: bytes} for each listed file that is tracked in HEAD and changed locally, after putting the HEAD copy
+    back on disk. put_back_runtime_state writes the saved bytes back once the merge or rollback is done."""
+    saved = {}
+    for rel in RUNTIME_STATE_FILES:
+        path = ROOT / rel
+        if path.is_symlink() or not path.is_file():
+            continue
+        if run(["git", "cat-file", "-e", f"HEAD:{rel}"]).returncode != 0:
+            continue   # not tracked: the stash and the merge leave it alone already
+        if run(["git", "diff", "--quiet", "HEAD", "--", rel]).returncode != 1:
+            continue   # same as HEAD (or git could not tell): nothing of this machine's to keep
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        saved[rel] = data
+        if run(["git", "checkout", "HEAD", "--", rel]).returncode != 0:
+            log(f"Could not set {rel} aside; it goes into the stash as before.")
+            _write_runtime_file(rel, data)
+            saved.pop(rel)
+    return saved
+
+
+def _write_runtime_file(rel, data):
+    path = ROOT / rel
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)   # git drops a folder the merge left empty
+        path.write_bytes(data)
+        return True
+    except OSError as e:
+        log(f"Could not write {rel} back: {e}")
+        return False
+
+
+def put_back_runtime_state(saved):
+    """Write the bytes set_aside_runtime_state kept back to disk, whether the file is still tracked or not."""
+    for rel, data in (saved or {}).items():
+        if (run(["git", "ls-files", "-u", "--", rel]).stdout or "").strip():
+            log(f"{rel} is in a git conflict; not overwritten.")
+            continue
+        _write_runtime_file(rel, data)
+
+
 def drop_update_stash(stash_oid, restored):
     """Delete only a successfully applied backup, if it is still the top stash."""
     if not restored or _stash_head() != stash_oid:
@@ -357,8 +413,30 @@ def drop_update_stash(stash_oid, restored):
 
 
 def release_source():
-    """The same official release branch that /version checks in main.py."""
-    return "https://github.com/blogminhquy/javis-os.git", "main"
+    """The same official release branch that /version checks in main.py.
+
+    git.javisos.com (0.685.0) serves the branch from GitHub, GitLab or the Cloudflare R2 copy, whichever answers, so
+    updates keep working when one provider is down or locks the account."""
+    return "https://git.javisos.com/javis-os.git", "main"
+
+
+def _switch_to_rebuilt_history(branch):
+    """Move onto a release branch whose history was rebuilt, when nothing local would be lost.
+
+    The release history moved once (0.685.0: from GitHub to git.javisos.com, rebuilt from 0.671.4), so a plain merge
+    refuses it as unrelated. When this checkout's tree is exactly the tree of one commit in the new history, the
+    checkout holds no local commit the release lacks, and switching the branch to the release loses nothing. The old
+    commits stay in the reflog, so the automatic rollback still finds them. Return the git result, or None when the
+    trees do not match (local commits, or a release older than the new history) and the merge error stands.
+    """
+    tree = run(["git", "rev-parse", "HEAD^{tree}"])
+    trees = run(["git", "log", "--format=%T", "FETCH_HEAD"])
+    if not branch or tree.returncode != 0 or trees.returncode != 0:
+        return None
+    if (tree.stdout or "").strip() not in (trees.stdout or "").split():
+        return None
+    # checkout (not reset --hard): it refuses to overwrite an untracked file the release adds.
+    return run(["git", "checkout", "-B", branch, "FETCH_HEAD"])
 
 
 def _clean_tracked_tree():
@@ -391,6 +469,12 @@ def merge_release():
     if fetched.returncode != 0:
         return fetched, True
     merged = run(["git", "merge", "--no-edit", "FETCH_HEAD"])
+    if merged.returncode != 0 and "unrelated histories" in ((merged.stderr or "") + (merged.stdout or "")).lower():
+        switched = _switch_to_rebuilt_history((current_branch.stdout or "").strip())
+        if switched is not None:
+            if switched.returncode != 0:
+                return switched, _head_hien_tai() == before and _clean_tracked_tree()
+            merged = switched
     if merged.returncode == 0:
         if _clean_tracked_tree():
             return merged, True
@@ -450,16 +534,25 @@ def chan_doan_pull_hong(loi: str, nhanh: str = "", theo_doi: str = "",
                     "Các commit riêng vẫn ở nhánh hiện tại; xem update.log để xử lý bằng tay.",
                     "The release branch history and the current branch have diverged, so Git could not "
                     "merge. Your commits are still on the current branch; see update.log to fix it by hand.")
+    if "unrelated histories" in thap:
+        return _chu("Nhánh phát hành đã chuyển sang lịch sử git mới (git.javisos.com) và máy này có commit riêng "
+                    "hoặc đang ở bản cũ hơn 0.671.4, nên updater không tự chuyển. Commit riêng giữ nguyên. Chuyển "
+                    f"bằng tay: git fetch {remote} {branch}, rồi git rebase --onto FETCH_HEAD <commit gốc> nếu có "
+                    "commit riêng, hoặc git checkout -B main FETCH_HEAD nếu không có.",
+                    "The release branch moved to a new git history (git.javisos.com) and this machine has its own "
+                    "commits or runs a release older than 0.671.4, so the updater does not switch by itself. Your "
+                    f"commits are kept. Switch by hand: git fetch {remote} {branch}, then git rebase --onto FETCH_HEAD "
+                    "<base commit> if you have your own commits, or git checkout -B main FETCH_HEAD if not.")
     if "you are not currently on a branch" in thap or nhanh == "HEAD":
         return _chu("Máy đang ở trạng thái detached HEAD; hãy chọn một nhánh trước khi cập nhật.",
                     "This machine is on a detached HEAD; check out a branch before updating.")
     if "authentication" in thap or "permission denied" in thap or "403" in thap:
-        return _chu("GitHub từ chối quyền truy cập. Kiểm tra lại thông tin đăng nhập git của máy.",
-                    "GitHub denied access. Check this machine's git credentials.")
+        return _chu("Nguồn phát hành từ chối quyền truy cập. Kiểm tra lại thông tin đăng nhập git của máy.",
+                    "The release source denied access. Check this machine's git credentials.")
     if ("could not resolve host" in thap or "unable to access" in thap
             or "connection" in thap or "timed out" in thap):
-        return _chu("Không nối được tới GitHub. Kiểm tra mạng rồi bấm cập nhật lại.",
-                    "Could not reach GitHub. Check the network, then press update again.")
+        return _chu("Không nối được tới nguồn phát hành. Kiểm tra mạng rồi bấm cập nhật lại.",
+                    "Could not reach the release source. Check the network, then press update again.")
     if "local changes" in thap or "would be overwritten" in thap:
         return _chu("Có file cục bộ chặn bản phát hành. Kiểm tra git status, cất hoặc đổi tên "
                     "file đó rồi cập nhật lại; bản sao sửa đổi đã cất vẫn ở git stash.",
@@ -475,7 +568,10 @@ def pip_install():
     Javis) là một trong hai đường dẫn thẳng tới cảnh "cập nhật xong máy chết hẳn": server mới
     thiếu thư viện nên không lên, rồi đường lùi cũng chạy pip và cũng hỏng y hệt. Nuốt mã lỗi
     thì cả hai lần đều im lặng, và người dùng chỉ nhận được một câu chung chung."""
-    r = run([venv_python(), "-m", "pip", "install", "-r", "requirements.txt", "-q"])
+    # --prefer-binary: a package that drops its wheel for this machine (cryptography has none for 32-bit or ARM64
+    # Windows since 49 and 47) resolves to its newest release that still has one, instead of a source build that a
+    # PC without compilers cannot finish (customer report, 30/11/2026).
+    r = run([venv_python(), "-m", "pip", "install", "-r", "requirements.txt", "-q", "--prefer-binary"])
     if r.returncode != 0:
         log(f"pip LỖI (rc={r.returncode}). Server sắp tới nhiều khả năng KHÔNG lên được.")
     return r
@@ -738,9 +834,11 @@ def main():
     time.sleep(2)
 
     us.write_state({"phase": "pulling"})
+    runtime_saved = set_aside_runtime_state()
     stash_oid, stash_error = stash_local_changes()
     if stash_error:
         log(stash_error)
+        put_back_runtime_state(runtime_saved)
         start_server(mode, a.port)
         them = "" if poll_health(a.port, 60) else _chu(" Server cũ chưa lên lại.",
                                                         " The old server has not come back up.")
@@ -765,6 +863,7 @@ def main():
                          "trước khi khởi động lại.",
                          "Could not confirm the Git tree is safe. Check git status and update.log "
                          "before restarting."))
+            put_back_runtime_state(runtime_saved)
             us.write_state({"phase": "error", "result": "pull_failed", "error": note,
                             "finished_at": _now()})
             return 1
@@ -781,6 +880,7 @@ def main():
                                   f"trong git stash: {restore_error}",
                                   f" Could not restore your changes; the copy {stash_oid[:12]} is still "
                                   f"in git stash: {restore_error}")
+        put_back_runtime_state(runtime_saved)
         # Merge đã hủy hoặc fetch thất bại; xác nhận server cũ thật sự lên lại.
         start_server(mode, a.port)
         them = "" if poll_health(a.port, 60) else _chu(
@@ -808,6 +908,7 @@ def main():
                               f"Local changes could not be restored on the new version; the copy "
                               f"{stash_oid[:12]} is still in git stash: {restore_error}")
             log(stash_note)
+    put_back_runtime_state(runtime_saved)
 
     us.write_state({"phase": "installing"})
     log("Cài thư viện…")
@@ -900,6 +1001,7 @@ def main():
         else:
             stash_note = _chu(f"Bản sao sửa đổi {stash_oid[:12]} vẫn trong git stash.",
                               f"The copy of your changes {stash_oid[:12]} is still in git stash.")
+    put_back_runtime_state(runtime_saved)
 
     if pip_install().returncode != 0:
         hong.append(_chu("cài lại thư viện cho bản cũ thất bại - kiểm tra mạng rồi chạy lại: "

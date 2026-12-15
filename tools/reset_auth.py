@@ -124,6 +124,8 @@ def main(argv=None) -> int:
         "Done, the old password is gone. Every signed-in device is signed out.")
     say("Mở lại Javis rồi đặt mật khẩu mới trong vòng 24 giờ.",
         "Open Javis again and set a new password within 24 hours.")
+    say("Thiết bị nào mở Javis trước trong 24 giờ đó cũng đặt được mật khẩu, nên hãy làm ngay.",
+        "Any device that opens Javis first within those 24 hours can set it, so do it now.")
     return 0
 
 

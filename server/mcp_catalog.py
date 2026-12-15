@@ -142,7 +142,7 @@ _LOADED = kept.Value(lambda: _load_now(), fresh_s=lambda: CHECK_S, key=lambda: s
 
 
 def tat_ca():
-    """Catalog ĐẦY ĐỦ, KHÔNG trừ cái đã gỡ. Chỉ dùng cho trang Kết nối để vẽ khu "Đã gỡ".
+    """Catalog ĐẦY ĐỦ, KHÔNG trừ cái đã gỡ. Chỉ dùng cho trang Ứng dụng để vẽ khu "Đã gỡ".
 
     Tách hẳn khỏi `load()` để không ai vô tình dùng nó ở đường chạy: mọi chỗ quyết định tool
     nào ra tới engine phải đi qua `load()`."""
@@ -156,6 +156,12 @@ def tat_ca():
 
 def get(cid):
     return load().get(cid)
+
+
+def for_connection(conn):
+    """Resolve the catalog for an installed connection, including Ari's trusted Haravan reads."""
+    import ari_overrides
+    return ari_overrides.haravan_read_catalog(conn, get(conn.get("connector_id")))
 
 
 def _icon_goi(con, gia_tri):
@@ -193,6 +199,13 @@ def key_family(con):
     if group:
         return group
     return "google" if str((c.get("auth") or {}).get("provider") or "").strip() == "google" else ""
+
+
+def is_api_gateway(connector) -> bool:
+    """The built-in custom API card (http_api_mcp.py), which has an API map and lets scripts write. A Store pack may
+    not use transport internal (packs._TRANSPORT_CAM), so one that copies the `internal` field is not it."""
+    return (isinstance(connector, dict) and connector.get("internal") == "http_api"
+            and connector.get("transport") == "internal")
 
 
 def public_catalog():
@@ -239,17 +252,60 @@ def public_catalog():
                        "link_label": s.get("link_label", ""), "copy": s.get("copy", "")}
                       for s in (auth.get("steps") or [])],
             "risk": c.get("risk", ""), "default_perm": c.get("default_perm", "readonly"),
+            # QR sign-in through the connector's own command (0.680.0, qr_login.py), as opposed to Zalo's own path.
+            # The dashboard picks the sign-in endpoint from this and shows `warnings` before the QR.
+            "qr_login": bool(str(auth.get("type") or "") == "qr" and isinstance(auth.get("login"), dict)),
+            "warnings": [str(w) for w in (auth.get("warnings") or []) if isinstance(w, str) and w.strip()][:12],
             # Có kho token riêng ngoài Javis → UI hiện nút "Đăng nhập lại Google (xoá quyền cũ)".
             # Chỉ trả CÓ hay KHÔNG (bool), không lộ tên biến môi trường ra frontend.
             "cred_dir": bool(c.get("cred_dir")),
             # Nguồn: connector do GÓI cấp không bao giờ được trông y hệt hàng chính chủ.
             "pack": c.get("_pack", ""), "pack_name": c.get("_pack_name", ""),
-            # A card another card replaces (2026-11-27, the Google cards -> google-workspace-official): the Connections
+            # A card another card replaces (2026-11-27, the Google cards -> google-workspace-official): the Apps
             # page stops offering it for new connections; connections already made still show and keep running.
             "replaced_by": str(c.get("replaced_by") or ""),
+            # The custom API card (http_api_mcp.py): its account menu shows the API map and a refresh button.
+            "api_gateway": is_api_gateway(c),
         })
     import catalog_i18n   # lazy: catalog_i18n -> localefmt -> config, tránh vòng import
-    return catalog_i18n.phu(out)
+    return catalog_i18n.phu(_pack_i18n(out))
+
+
+_PACK_I18N_KEYS = ("name", "description", "guide", "risk")
+
+
+def _pack_i18n(entries: list) -> list:
+    """Overlay a pack connector's own translations (`i18n: {"en": {...}}` in its connector file) for the UI language.
+
+    The core catalog keeps its translations in `system/mcp-catalog.<lang>.json`, a file a pack cannot write. A pack
+    carries them inside its connector instead. Only display text is taken (name, description, guide, risk, warnings),
+    and a language the pack does not have falls back to the dashboard's fallback language (the catalog's own language
+    keeps the original)."""
+    try:
+        import lang_registry
+        import localefmt
+        lang = lang_registry.chuan_hoa(str(localefmt.ngon_ngu_giao_dien() or "")) or lang_registry.MAC_DINH
+        source, fallback = lang_registry.MAC_DINH, lang_registry.DU_PHONG_GIAO_DIEN
+    except Exception:  # noqa: BLE001
+        return entries
+    cat = load()
+    for e in entries:
+        src = cat.get(e.get("id")) or {}
+        tr = src.get("i18n") if src.get("_pack") else None
+        if not isinstance(tr, dict):
+            continue
+        # Store packs write the catalog's own language first (lang_registry.MAC_DINH): that language without its own
+        # entry keeps the original; any other falls back to the dashboard's fallback language.
+        ov = tr.get(lang) or (tr.get(fallback) if lang != source else None)
+        if not isinstance(ov, dict):
+            continue
+        for k in _PACK_I18N_KEYS:
+            if isinstance(ov.get(k), str) and ov[k].strip():
+                e[k] = ov[k]
+        w = ov.get("warnings")
+        if isinstance(w, list) and [x for x in w if isinstance(x, str) and x.strip()]:
+            e["warnings"] = [str(x) for x in w if isinstance(x, str) and x.strip()][:12]
+    return entries
 
 
 def match_url(url):
@@ -648,16 +704,12 @@ def with_server_read_only(connector, conn):
     return {**(connector or {}), "sql_read_tools": ["execute_sql"]}
 
 
-def for_connection(conn):
-    """Resolve the catalog for an installed connection, including Ari's trusted Haravan reads."""
-    import ari_overrides
-    return ari_overrides.haravan_read_catalog(conn, get(conn.get("connector_id")))
-
-
-def classify(connector, tool, args=None):
+def classify(connector, tool, args=None, unknown="read"):
     """'read' | 'write' | 'danger' cho MỘT lời gọi tool (tên GỐC, không namespace).
     args=None (lúc tools/list) → tool đa hành động tạm coi 'read' để còn LIỆT KÊ được;
-    chặn thật diễn ra lúc tools/call khi đã có args."""
+    chặn thật diễn ra lúc tools/call khi đã có args.
+    `unknown`: the class of a tool nothing declares and whose name holds no write verb. "read" for the owner, as
+    always; the hub passes "write" for an account that is not the owner, so an undeclared tool is never a read."""
     c = connector or {}
     meta = c.get("tool_meta") or {}
     t = (tool or "").lower()
@@ -708,7 +760,14 @@ def classify(connector, tool, args=None):
         return "read"   # đa hành động, chưa có args → xem ghi chú docstring
     if any(h in t for h in WRITE_HINTS):
         return "write"
-    return "read"
+    return unknown if unknown in ("read", "write", "danger") else "read"
+
+
+def stricter(perm, other):
+    """The lower of two connection levels. A level this version does not know counts as full, as elsewhere."""
+    perm = perm if perm in PERM_RANK else "full"
+    other = other if other in PERM_RANK else "full"
+    return perm if PERM_RANK[perm] <= PERM_RANK[other] else other
 
 
 def effective_perm(perm, mode):
@@ -718,12 +777,12 @@ def effective_perm(perm, mode):
     return perm if PERM_RANK[perm] <= PERM_RANK[cap] else cap
 
 
-def allowed(connector, perm, mode, tool, args=None):
-    """(ok, lý_do_chặn_tiếng_Việt). Lớp CỨNG - không phụ thuộc prompt."""
+def allowed(connector, perm, mode, tool, args=None, unknown="read"):
+    """(ok, lý_do_chặn_tiếng_Việt). Lớp CỨNG - không phụ thuộc prompt. `unknown`: see classify."""
     eff = effective_perm(perm, mode)
     if eff == "full":
         return True, ""
-    cls = classify(connector, tool, args)
+    cls = classify(connector, tool, args) if unknown == "read" else classify(connector, tool, args, unknown)
     if cls == "read":
         return True, ""
     if eff == "safe" and cls == "write":
@@ -747,6 +806,6 @@ def allowed(connector, perm, mode, tool, args=None):
                 con_chay = "Lệnh đọc (LIST, GET, FETCH, SEARCH...) vẫn chạy được ở mức này"
             return False, (f"Lệnh {', '.join(ten[:8])} qua '{tool}' bị chặn: thao tác {loai} trong khi "
                            f"{vi_sao} (mức hiệu lực: {eff}). {con_chay}. Muốn sửa/gửi/xoá thì bảo "
-                           f"người dùng nâng quyền ở trang Kết nối.")
+                           f"người dùng nâng quyền ở trang Ứng dụng.")
     return False, (f"Tool '{tool}' bị chặn: thao tác {loai} trong khi {vi_sao} (mức hiệu lực: {eff}). "
-                   f"Nâng quyền ở trang Kết nối nếu thật sự cần.")
+                   f"Nâng quyền ở trang Ứng dụng nếu thật sự cần.")

@@ -44,6 +44,7 @@ jobs:
       version: ${{ steps.integrate.outputs.version }}
       skip: ${{ steps.have.outputs.skip }}
       integration_outcome: ${{ steps.integrate.outcome }}
+      conflict_files: ${{ steps.integrate.outputs.conflict_files }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,8 +102,10 @@ jobs:
           git config user.email "ari-build@users.noreply.github.com"
           up="${{ steps.resolve.outputs.up }}"
           if ! git merge --no-edit "${{ steps.resolve.outputs.up_full }}"; then
+            conflict_files=$(git diff --name-only --diff-filter=U | paste -sd' ' -)
+            echo "conflict_files=$conflict_files" >> "$GITHUB_OUTPUT"
             git merge --abort || true
-            echo "::error::Bản vá không chồng được lên repo gốc $up (xung đột). KHÔNG dựng image, VPS giữ bản cũ."
+            echo "::error::Bản vá không chồng được lên repo gốc $up (xung đột: $conflict_files). KHÔNG dựng image, VPS giữ bản cũ."
             { echo "### ĐỎ: bản vá xung đột với repo gốc \`$up\`"
               echo "VPS vẫn chạy bản cũ. Mở phiên ở \`javis-os-bong\` để tích hợp nguồn gốc vào nhánh \`ari-main\`."; } >> "$GITHUB_STEP_SUMMARY"
             exit 1
@@ -285,10 +288,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UP: ${{ needs.prepare.outputs.up }}
           INTEGRATION_OUTCOME: ${{ needs.prepare.outputs.integration_outcome }}
+          CONFLICT_FILES: ${{ needs.prepare.outputs.conflict_files }}
         run: |
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # One alert per cause: the same conflicting files on a newer upstream commit are not news.
+          marker="<!-- up:${UP:-none} -->"
           if [ "$INTEGRATION_OUTCOME" = "failure" ]; then
-            ly_do="Bản vá Ari **xung đột** với bản gốc \`${UP:-?}\` (git merge dừng)."
+            ly_do="Bản vá Ari **xung đột** với bản gốc \`${UP:-?}\` ở: \`${CONFLICT_FILES:-không rõ file}\`."
+            marker="<!-- conflict:${CONFLICT_FILES:-${UP:-none}} -->"
           else
             ly_do="Bản vá chồng được lên bản gốc \`${UP:-?}\` nhưng **test đỏ** hoặc bước dựng image hỏng."
           fi
@@ -298,11 +305,11 @@ jobs:
           - Run: $run_url
           - Cách xử lý: mở phiên ở \`D:\PROJECTS\_LAB\javis-os-bong\`, nói \"build Ari đỏ, xem issue này và sửa\". Runbook: \`D:\PROJECTS\_LAB\javis-os-ari\RUNBOOK-build-do.md\`.
 
-          <!-- up:${UP:-none} -->"
+          $marker"
           gh label create ari-build-do -R "$GITHUB_REPOSITORY" --color D93F0B --description "Build image Ari đỏ" >/dev/null 2>&1 || true
           num=$(gh api "repos/$GITHUB_REPOSITORY/issues?labels=ari-build-do&state=open&per_page=1" --jq '.[0].number // empty')
           if [ -z "$num" ]; then
             gh issue create -R "$GITHUB_REPOSITORY" --label ari-build-do --title "Build Ari đỏ: VPS đang giữ bản cũ" --body "$body"
-          elif ! gh issue view "$num" -R "$GITHUB_REPOSITORY" --json body,comments --jq '[.body]+[.comments[].body]|join(" ")' | grep -qF "<!-- up:${UP:-none} -->"; then
+          elif ! gh issue view "$num" -R "$GITHUB_REPOSITORY" --json body,comments --jq '[.body]+[.comments[].body]|join(" ")' | grep -qF "$marker"; then
             gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"
           fi

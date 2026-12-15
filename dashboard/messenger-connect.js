@@ -1,4 +1,4 @@
-/* Facebook Messenger card on the Connections page (0.311.0).
+/* Facebook Messenger card on the Apps page (0.311.0).
  *
  * The Messenger channel already answered a Page inbox; what owners got stuck on was the setup on Meta's side (user token
  * instead of Page token, short-lived token, webhook without the `messages` field, missing permissions). This card takes the
@@ -19,6 +19,8 @@
  * The server never sends a token back; the form fields are cleared after a submit. Render helpers are pure (tested with node). */
 (function () {
   "use strict";
+  // Key boxes: masked text, not type=password (style.css [data-secret]).
+  var SECRET = 'type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"';
 
   function tw(key, vars) {
     var s = (typeof window !== "undefined" && window.t) ? window.t(key, vars) : key;
@@ -62,7 +64,7 @@
   function guideUrl(which) {
     var vi = typeof window !== "undefined" && window.JavisI18n && window.JavisI18n.lang() === "vi";
     var g = GUIDE[which];
-    return "https://github.com/blogminhquy/javis-os/blob/main/docs/" + (vi ? g[0] : "en/" + g[1]);
+    return "https://git.javisos.com/javis-os/blob/docs/" + (vi ? g[0] : "en/" + g[1]);
   }
   function guideLink(which, key) {
     return '<a class="msc-guide" href="' + esc(guideUrl(which)) + '" target="_blank" rel="noopener">' + esc(tw(key)) + " ↗</a>";
@@ -126,12 +128,31 @@
       + '<div class="si-field msc-field msc-cmt-row"><label>' + esc(tw("msc.cmt_label")) + infoBtn() + "</label>"
       + infoBody(esc(tw("msc.cmt_how")))
       + commentSelect(a.comments || "inbox", "data-act-mode") + "</div>"
+      + privateReplyHtml(a)
       + igRowHtml(a.instagram || {})
-      + '<div class="lv-actions"><button class="s-btn-ghost" type="button" data-act="check">' + esc(tw("msc.check")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-act="repair">' + esc(tw("msc.repair")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-act="renew">' + esc(tw("msc.renew")) + "</button>"
-      + '<button class="s-btn-ghost msc-del" type="button" data-act="remove">' + esc(tw("msc.remove")) + "</button></div>"
+      + '<div class="lv-actions msc-acts">' + actBtn("check", "msc.check", "circle-check") + actBtn("repair", "msc.repair", "wrench")
+      + actBtn("renew", "msc.renew", "key-round") + actBtn("remove", "msc.remove", "unplug", "msc-del") + "</div>"
       + '<div class="msc-slot"></div></div>';
+  }
+
+  // One card action as an icon button (owner, 2026-12-14: four worded buttons wrapped onto two rows on a phone and
+  // looked heavy). The name stays in title (hover) and aria-label (screen readers); what it did shows in the slot below.
+  function actBtn(act, key, iconName, cls) {
+    var label = esc(tw(key));
+    return '<button class="s-btn-ghost msc-ib' + (cls ? " " + cls : "") + '" type="button" data-act="' + act + '" title="'
+      + label + '" aria-label="' + label + '">' + icon(iconName) + "</button>";
+  }
+
+  // Whether the Page's bot may send a commenter one private message (2026-11-30, bot_private_reply on the server).
+  // Shown only while the bot answers comments: in the other modes there is no bot turn to send it.
+  function privateReplyHtml(a) {
+    if ((a.comments || "inbox") !== "reply") return "";
+    var on = !!a.private_reply;
+    return '<div class="si-field msc-field msc-pr-row"><label>' + esc(tw("msc.pr_label")) + infoBtn() + "</label>"
+      + infoBody(esc(tw("msc.pr_how")))
+      + '<select class="js-input msc-pr" data-act-pr="1">'
+      + '<option value="1"' + (on ? " selected" : "") + ">" + esc(tw("msc.pr_on")) + "</option>"
+      + '<option value="0"' + (on ? "" : " selected") + ">" + esc(tw("msc.pr_off")) + "</option></select></div>";
   }
 
   // The Page's Instagram (0.447.0): on / off when one is connected, else how to connect it.
@@ -160,7 +181,7 @@
     var txt = FIELD_TEXT[key];
     return '<div class="si-field msc-field"><label>' + esc(tw(txt[0])) + infoBtn() + "</label>"
       + infoBody(esc(tw(txt[1])))
-      + '<input class="js-input" data-f="' + key + '" type="' + type + '" autocomplete="off" spellcheck="false"'
+      + '<input class="js-input" data-f="' + key + '" ' + (type === "password" ? SECRET : 'type="' + type + '" autocomplete="off" spellcheck="false"')
       + (ph ? ' placeholder="' + esc(ph) + '"' : "") + "></div>";
   }
 
@@ -218,14 +239,11 @@
       + '<div class="si-field msc-field"><label>' + esc(tw("msc.cmt_label")) + infoBtn() + "</label>"
       + infoBody(esc(tw("msc.cmt_how")))
       + commentSelect("inbox", "data-f-cmt") + "</div>"
-      // 0.447.0: Instagram rides on the same login, only when ticked (a Meta app without the Instagram use case
-      // refuses the whole login over its permissions).
-      + '<label class="msc-ig-tick"><input type="checkbox" data-f-ig="1"> ' + esc(tw("msc.ig_tick")) + "</label>"
-      + infoBtn() + infoBody(esc(tw("msc.ig_tick_how")))
-      // Post and Page insights (issue 1439): read_insights only when ticked, for the same reason as Instagram. Its own
-      // line; it reuses the Instagram tick's look.
-      + '<div><label class="msc-ig-tick"><input type="checkbox" data-f-insights="1"> ' + esc(tw("msc.insights_tick")) + "</label>"
-      + infoBtn() + infoBody(esc(tw("msc.insights_tick_how"))) + "</div>"
+      // Owner 29/11/2026: Instagram and post numbers ride on every login, no tick ("làm thành mặc định luôn"). One line
+      // says so; its (i) holds what the Meta app needs. A Meta app missing those permissions makes Facebook refuse the
+      // whole login, so the waiting message offers "Messenger only" (login(form, true)).
+      + '<div class="lv-meta msc-scopes-note">' + esc(tw("msc.scopes_note")) + infoBtn() + "</div>"
+      + infoBody(esc(tw("msc.scopes_how")))
       + '<div class="lv-form-act"><button class="s-btn" type="button" data-f="login"' + (https ? "" : " disabled") + ">"
       + esc(tw("msc.login")) + "</button>"
       + '<button class="s-btn-ghost" type="button" data-f="cancel">' + esc(tw("msc.cancel")) + "</button>"
@@ -322,7 +340,7 @@
       + '<div class="si-field msc-field"><label>' + esc(tw("th.f_app_id")) + infoBtn() + "</label>" + infoBody(esc(tw("th.f_app_id_how")))
       + '<input class="js-input" data-th="app_id" type="text" autocomplete="off" spellcheck="false"></div>'
       + '<div class="si-field msc-field"><label>' + esc(tw("th.f_app_secret")) + "</label>"
-      + '<input class="js-input" data-th="app_secret" type="password" autocomplete="off" spellcheck="false"></div>'
+      + '<input class="js-input" data-th="app_secret" type="text" data-secret autocomplete="off" autocapitalize="off" spellcheck="false"></div>'
       + "</div>"
       + '<div class="si-field msc-field"><label>' + esc(tw("th.cmt_label")) + infoBtn() + "</label>" + infoBody(esc(tw("th.cmt_how")))
       + commentSelect("inbox", "data-th-cmt") + "</div>"
@@ -344,9 +362,8 @@
       + '<div class="lv-meta">Threads · ' + esc(tw("msc.bots")) + ": " + botTxt + "</div>"
       + '<div class="si-field msc-field"><label>' + esc(tw("th.cmt_label")) + "</label>"
       + commentSelect(a.comments || "inbox", "data-th-mode") + "</div>"
-      + '<div class="lv-actions"><button class="s-btn-ghost" type="button" data-act="th_check">' + esc(tw("msc.check")) + "</button>"
-      + '<button class="s-btn-ghost" type="button" data-act="th_renew">' + esc(tw("th.relogin")) + "</button>"
-      + '<button class="s-btn-ghost msc-del" type="button" data-act="remove">' + esc(tw("msc.remove")) + "</button></div>"
+      + '<div class="lv-actions msc-acts">' + actBtn("th_check", "msc.check", "circle-check")
+      + actBtn("th_renew", "th.relogin", "refresh-cw") + actBtn("remove", "msc.remove", "unplug", "msc-del") + "</div>"
       + '<div class="msc-slot"></div></div>';
   }
 
@@ -413,7 +430,7 @@
       + '<div class="prov-status j-clamp2">' + esc(tw("msc.card_desc")) + "</div>"
       + infoBody(esc(tw("msc.intro"))) + "</div></div>"
       // The Pages open in a popup (owner, 28/10/2026, same as the bot cards on the Chatbot page): a shop can connect many
-      // Pages, and one full card each stretched the Connections page. The card keeps one compact row with the count.
+      // Pages, and one full card each stretched the Apps page. The card keeps one compact row with the count.
       + '<button type="button" class="cb-st msc-more" data-msc-pages aria-haspopup="dialog"><span class="cb-st-chips">'
       + chips + "</span>"
       + '<span class="cb-st-more">' + esc(tw("msc.view")) + " " + icon("chevron-right") + "</span></button>"
@@ -454,8 +471,15 @@
     var accounts = (setup && setup.accounts) || [];
     var threads = (thSetup && thSetup.accounts) || [];
     if (!M || (!accounts.length && !threads.length)) return;
-    var m = M.open(M.head(esc(tw("msc.pages_head", { n: accounts.length + threads.length })))
-      + '<div class="conn-form msc-list">' + accounts.map(accountHtml).join("") + threads.map(thAccHtml).join("") + "</div>", 680);
+    var total = accounts.length + threads.length;
+    // Search box (owner, 2026-12-14): a shop with dozens of Pages could only scroll. It sits between the title and the
+    // list, outside the scrolling part, so it stays in view; a few Pages fit on screen and need none.
+    var m = M.open(M.head(esc(tw("msc.pages_head", { n: total })))
+      + (total > 4 ? '<input type="search" class="mp-filter msc-q" autocomplete="off" spellcheck="false" placeholder="'
+        + esc(tw("msc.search_ph")) + '" aria-label="' + esc(tw("msc.search_ph")) + '">' : "")
+      + '<div class="conn-form msc-list">' + accounts.map(accountHtml).join("") + threads.map(thAccHtml).join("")
+      + '<div class="lv-meta msc-none" hidden>' + esc(tw("msc.search_none")) + "</div></div>", 680);
+    wireSearch(m, accounts.concat(threads));
     m.querySelectorAll(".msc-acc").forEach(function (card) {
       card.querySelectorAll("[data-act]").forEach(function (btn) {
         btn.onclick = function () { act(card, card.dataset.id, btn.dataset.act); };
@@ -465,6 +489,13 @@
         var slot = card.querySelector(".msc-slot");
         var r = await api("/messenger/instagram", { account_id: card.dataset.id, on: igSel.value === "1" });
         slot.innerHTML = '<div class="lv-meta">' + esc(r.ok ? tw("msc.ig_saved") : (r.error || tw("msc.err_net"))) + "</div>";
+        if (r.ok) load();
+      };
+      var prSel = card.querySelector("[data-act-pr]");
+      if (prSel) prSel.onchange = async function () {
+        var slot = card.querySelector(".msc-slot");
+        var r = await api("/messenger/private-reply", { account_id: card.dataset.id, on: prSel.value === "1" });
+        slot.innerHTML = '<div class="lv-meta">' + esc(r.ok ? tw("msc.pr_saved") : (r.error || tw("msc.err_net"))) + "</div>";
         if (r.ok) load();
       };
       var thSel = card.querySelector("[data-th-mode]");
@@ -484,6 +515,41 @@
     });
   }
 
+  // Lowercase without Vietnamese marks, so "do choi" finds "Đồ Chơi".
+  function fold(v) {
+    v = String(v == null ? "" : v);
+    if (v.normalize) v = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return v.replace(/[\u0110\u0111]/g, "d").toLowerCase();
+  }
+
+  // What a card is found by: its name, Page / app / Threads ids, Instagram username and the bots on it. Not the whole card
+  // text, or every card would match words of the comment-mode picker like "Hộp thư".
+  function searchText(a) {
+    var ig = a.instagram || {};
+    return fold([a.page_name, a.label, a.page_id, a.app_id, a.username, a.user_id, ig.username, ig.name,
+      (a.bots || []).map(function (b) { return b.name; }).join(" ")].join(" "));
+  }
+
+  function wireSearch(m, list) {
+    var q = m.querySelector(".msc-q");
+    if (!q) return;
+    var byId = {};
+    list.forEach(function (a) { byId[a.id] = searchText(a); });
+    var none = m.querySelector(".msc-none");
+    q.oninput = function () {
+      var words = fold(q.value).split(/\s+/).filter(Boolean), shown = 0;
+      m.querySelectorAll(".msc-acc").forEach(function (card) {
+        var text = byId[card.dataset.id] || "";
+        var hit = words.every(function (w) { return text.indexOf(w) >= 0; });
+        card.hidden = !hit;
+        if (hit) shown++;
+      });
+      if (none) none.hidden = shown > 0;
+    };
+    // Typing straight away on a computer; a phone keyboard would cover half the list, so it waits for a tap there.
+    if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: fine)").matches) q.focus();
+  }
+
   function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
   function wireCopy(root) {
@@ -498,37 +564,48 @@
 
   // Log in with Facebook: open the tab first (a tab opened after an await is blocked as a popup), then point it at
   // Facebook once the server has checked the app credentials, then poll until the Pages come back.
-  async function login(form) {
+  // basic = "Messenger only": no Instagram, no insights, for a Meta app that has not added those permissions yet.
+  async function login(form, basic) {
+    var gen = form._loginGen = (form._loginGen || 0) + 1;   // a newer login (Messenger only) retires this one's polling
     var msg = form.querySelector('[data-f="login-msg"]');
     var btn = form.querySelector('[data-f="login"]');
     var appId = (form.querySelector('[data-f="app_id"]').value || "").trim();
-    var secret = (form.querySelector('[data-f="app_secret"]').value || "").trim();
+    // The box is emptied once a login starts; "Messenger only" right after reuses what was typed for that login.
+    var secret = (form.querySelector('[data-f="app_secret"]').value || "").trim() || (basic && form._lastSecret) || "";
     if (!appId || (!secret && !savedApp(setup && setup.apps, appId))) { msg.textContent = tw("msc.need_app"); return; }
     var win = null;
     try { win = window.open("about:blank", "_blank"); } catch (e) { win = null; }
     btn.disabled = true;
     msg.textContent = tw("msc.working");
-    var igBox = form.querySelector("[data-f-ig]");
-    var insBox = form.querySelector("[data-f-insights]");
     var r = await api("/messenger/oauth/start", { app_id: appId, app_secret: secret, brain: brain(),
-      instagram: !!(igBox && igBox.checked), insights: !!(insBox && insBox.checked) });
+      instagram: !basic, insights: !basic });
     if (!r.ok) {
       btn.disabled = false;
       msg.textContent = r.error || tw("msc.err_net");
       if (win) try { win.close(); } catch (e) {}
       return;
     }
+    form._lastSecret = secret;
     form.querySelector('[data-f="app_secret"]').value = "";
     if (win) {
       try { win.location.href = r.url; } catch (e) { win = null; }
     }
+    // The Instagram and insights permissions may be missing from the Meta app, and Facebook then shows "Invalid Scopes"
+    // in its own tab, which never reaches us. Say what that means right here, with the one-click way out.
     msg.innerHTML = esc(tw("msc.waiting")) + (win ? "" : ' <a href="' + esc(r.url) + '" target="_blank" rel="noopener">'
-      + esc(tw("msc.open_fb")) + "</a>");
+      + esc(tw("msc.open_fb")) + "</a>") + (basic ? "" : "<br>" + esc(tw("msc.waiting_scopes"))
+      + ' <button class="s-btn-ghost msc-basic" type="button" data-f="login-basic">' + esc(tw("msc.login_basic"))
+      + "</button>");
+    var basicBtn = msg.querySelector('[data-f="login-basic"]');
+    if (basicBtn) basicBtn.onclick = function () { login(form, true); };
     var until = Date.now() + 15 * 60 * 1000;
     while (Date.now() < until && form.isConnected) {
       await sleep(2000);
+      if (gen !== form._loginGen) return;
       var st = await api("/messenger/oauth/result?state=" + encodeURIComponent(r.state));
+      if (gen !== form._loginGen) return;   // "Messenger only" was clicked while this poll was in flight
       if (!st || st.status === "pending") continue;
+      form._lastSecret = "";   // the retry window is over: keep the App secret no longer than needed
       btn.disabled = false;
       if (st.status !== "ready") { msg.textContent = st.error || tw("msc.err_net"); return; }
       msg.textContent = tw("msc.signed_in");
@@ -538,6 +615,7 @@
       if (fin) fin.onclick = function () { finish(form, r.state); };
       return;
     }
+    form._lastSecret = "";
     btn.disabled = false;
     if (form.isConnected) msg.textContent = tw("msc.expired");
   }
@@ -669,7 +747,8 @@
 
   var api_ = { mount: mount, openForm: openForm, catCard: catCard, groupHtml: groupHtml, checklistHtml: checklistHtml,
     summaryHtml: summaryHtml, accountHtml: accountHtml, formHtml: formHtml, addToConnCount: addToConnCount,
-    openPages: openPages, pickHtml: pickHtml, appsHtml: appsHtml, thFormHtml: thFormHtml, thAccHtml: thAccHtml, openThreadsForm: openThreadsForm, resultsHtml: resultsHtml, commentSelect: commentSelect, guideUrl: guideUrl, igRowHtml: igRowHtml };
+    openPages: openPages, pickHtml: pickHtml, appsHtml: appsHtml, thFormHtml: thFormHtml, thAccHtml: thAccHtml, openThreadsForm: openThreadsForm, resultsHtml: resultsHtml, commentSelect: commentSelect, guideUrl: guideUrl, igRowHtml: igRowHtml,
+    fold: fold, searchText: searchText, wireSearch: wireSearch };
   if (typeof window !== "undefined") window.JavisMessenger = api_;
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
 })();
