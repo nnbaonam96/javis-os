@@ -222,6 +222,156 @@ def connection_level(user_id, connection_id, /, **about) -> str:
         return ""
 
 
+def brain_allowed(user_id, brain, /, **about) -> bool:
+    """May an account open this brain in its chat.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "brain", "brain": <the brain folder's name>}. No provider, an account that is not open,
+    a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        brain = str(brain or "")
+        if not principal.known or not brain:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "brain", "brain": brain}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a brain is granted, answering no: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+
+
+def brain_writable(user_id, brain, /, **about) -> bool:
+    """May an account WRITE into this brain from its chat (2026-12-15, D11). Opening a brain (`brain_allowed`) gives
+    reading only: writing is a question of its own, so a provider that only knows which brains a person may open never
+    lets them write by accident.
+
+    The owner: always. Another account: only an open account that may still open the brain (`brain_allowed`, so taking
+    opening away also stops writing) and that the provider says yes to, asked
+    {"need": "member", "kind": "brain_write", "brain": <the brain's name in the list>}. A provider gives it to whoever
+    may write there (an admin of a shared brain, a person in their own Sub Brain). No provider, an account that is not
+    open, a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        brain = str(brain or "")
+        if not principal.known or not brain:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        if not brain_allowed(principal.user_id, brain, **about):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "brain_write", "brain": brain}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a brain may be written, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def channel_allowed(user_id, channel, /, **about) -> bool:
+    """May an account talk to Javis through the owner's bot on this channel ("telegram", "zalo") from its own linked
+    chat (2026-12-16, D6). Yes means its messages there run exactly as its dashboard chat does, with its own brains,
+    grants and model: the switch says whether, never how much.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "channel", "channel": <channel>}. No provider, an account that is not open, a provider
+    that raises: no. Never raises. Asked at every message, so turning it off stops the chat at once."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        channel = str(channel or "")
+        if not principal.known or not channel:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "channel", "channel": channel}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a channel is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def model_allowed(user_id, provider, model, /, **about) -> bool:
+    """May an account pick this engine and model as its own main model (2026-12-15, D7). A turn on it spends the
+    owner's key or personal plan, so the owner grants it: without a yes the account runs on the install's choice.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "model", "provider": <engine id>, "model": <model id, "" for the engine's default>}.
+    No provider, an account that is not open, a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        provider = str(provider or "")
+        if not principal.known or not provider:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "model", "provider": provider, "model": str(model or "")}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether a model is granted, answering no: {type(e).__name__}: {e}",
+              file=sys.stderr)
+        return False
+
+
+def engine_allowed(user_id, engine, /, **about) -> bool:
+    """May an account's turns use Grok Build's or Antigravity's own tools (2026-12-17, D8; engine_grants.py). Without
+    a yes the engine still answers that account, held as before: Grok with no tools, Antigravity tripped at its first
+    step of its own.
+
+    The owner: always. Another account: only an open account the provider says yes to, asked
+    {"need": "member", "kind": "engine", "engine": <"grok-cli" or "antigravity-cli">}. No provider, an account that is
+    not open, a provider that raises: no. Never raises."""
+    try:
+        principal = identity.user(user_id)
+        if principal.is_owner:
+            return True
+        engine = str(engine or "")
+        if not principal.known or not engine:
+            return False
+        ask = _current_provider()
+        if ask is None:
+            return False
+        import accounts
+        if not accounts.usable(principal.user_id):
+            return False
+        base = {"version": QUESTION_VERSION, "user_id": principal.user_id, "via": principal.via, "need": MEMBER,
+                "kind": "engine", "engine": engine}
+        return ask({**{k: v for k, v in about.items() if k not in base}, **base}) is True
+    except Exception as e:  # noqa: BLE001
+        print(f"[access] cannot tell whether an engine's own tools are granted, answering no: {type(e).__name__}: "
+              f"{e}", file=sys.stderr)
+        return False
+
+
 # ---- which route a path belongs to ----
 # The auth guard runs before the router has picked a route, so for an account that is not the owner the template is
 # found here, the way the router finds it: in registration order, first match wins. Built once per route list.

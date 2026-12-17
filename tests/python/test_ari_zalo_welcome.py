@@ -12,7 +12,7 @@ import conversations
 
 class WelcomeTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        state = self.enterContext(tempfile.TemporaryDirectory())
+        state = self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))  # Windows keeps the SQLite file open
         self.enterContext(patch.object(conversations, "DB_PATH", Path(state) / "conversations.db"))
         self.previous = {
             "id": "coo", "enabled": True, "name": "Ari COO", "audience": "chon",

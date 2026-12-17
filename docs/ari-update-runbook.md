@@ -27,6 +27,10 @@ Test/build đỏ thì không xuất image; VPS giữ bản đang chạy.
 - 14/12/2026: bản gốc 0.728.1 tới 0.732.2 thêm dòng sát móc Ari ở `chatbot_runtime.py`, `mcp_catalog.py`,
   `mcp_hub.py`; VPS dừng ở 0.726.0, nút Cập nhật báo "Watchtower chưa thấy image mới". Đã gộp bản gốc vào `ari-main`
   và dời hai móc đầu ra chỗ bản gốc ít sửa. `mcp_hub.py` vẫn phải sửa đúng dòng `connector = ...`, nên còn có thể va.
+- 17/12/2026: bản gốc 0.756 tới 0.758 (#2372) tự gom tin của một người trong nhóm Zalo, va với `ari_zalo_batching`; VPS dừng ở 0.755.0.
+  Giữ cả hai. Riêng COO không dùng phần "bỏ câu đang soạn, gộp tin mới" (`ari_keeps_group_turns`): chữ "ok" nhắn lúc COO đang soạn
+  không được tính là duyệt bản nháp chưa ai thấy. Móc tìm tin gọi bot dời vào đầu `nhan_dien_goi`, trả các chú thích về nguyên văn gốc.
+- Không sửa chú thích của bản gốc: chú thích cũng gây xung đột. Giải thích của Ari viết cạnh hàm Ari.
 - Khi đặt móc mới: tránh danh sách gán `cfg["_..."]` và dòng `def classify`; chèn giữa hai dòng cũ lâu không đổi.
 - Issue đỏ nêu tên file xung đột và chỉ nhắc lại khi danh sách file đổi.
 - SQLite vận hành ngay dưới `server/` được loại bằng `server/*.sqlite3*` ở Git

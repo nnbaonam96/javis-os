@@ -241,16 +241,32 @@ check("through the hub, another account naming an outside folder gets no brain a
       as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_B3)) == (None, mcp_hub.REFUSED, str(_B3)))
 _why = mcp_hub._chan_doan_thieu_brain(str(_B3), True)
 check("and is told the folder is not one it may use, not that it does not exist",
-      "may not use" in _why and "không có thật" not in _why and str(_B3) not in _why, _why)
-check("and a brain of the list it names is used",
-      as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[:2]
+      "only the brain its chat is in" in _why and "không có thật" not in _why and str(_B3) not in _why, _why)
+# D10 (2026-12-17): another account's hub call uses only the brain its turn was stamped with, and only while the
+# account is given that brain: the grant is asked by the brain list's name for the folder when the turn has none.
+_WORK_TURN = {"user_id": "tam", "brain": str(_BRAINS / "Work")}
+check("D10: a turn in a brain its account was never given gets none",
+      as_turn(_WORK_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[1] == mcp_hub.REFUSED)
+import access              # noqa: E402
+import accounts            # noqa: E402
+import config as _c        # noqa: E402
+_cfg = _c.read_settings()
+_cfg["auth"] = {"username": "admin", **dict(zip(("password_hash", "salt"), _c.hash_password("owner-pass-1")))}
+_c.write_settings(_cfg)
+accounts.create("tam", "Tam")
+access.set_provider(lambda q: q.get("kind") == "brain" and q.get("brain") in ("Work", "Shop"), "test-brain-scope")
+check("and the brain of the list its turn is in is used",
+      as_turn(_WORK_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[:2]
       == (str((_BRAINS / "Work").resolve()), "header"))
+check("D10: a turn with no brain gets none, even naming a brain of the list",
+      as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Work"))[1] == mcp_hub.REFUSED)
 if _links:
+    _SHOP_TURN = {"user_id": "tam", "brain": str(_BRAINS / "Shop")}
     check("a linked brain of the list too, through the hub",
-          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, str(_BRAINS / "Shop"))[1] == "header")
+          as_turn(_SHOP_TURN, mcp_hub.resolve_vault, str(_BRAINS / "Shop"))[1] == "header")
     _sent = mcp_hub.vault_header_value(str(_BRAINS / "Shop"))
     check("and in the form Javis writes into the header, which is the folder the link points to",
-          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, _sent)[1] == "header", _sent)
+          as_turn(_SHOP_TURN, mcp_hub.resolve_vault, _sent)[1] == "header", _sent)
     check("the chat resolver takes that form too",
           as_turn({"user_id": "tam"}, main._brain_root, str(_FAR)) == str(_FAR))
     os.unlink(_BRAINS / "Shop")
@@ -263,7 +279,9 @@ _real_open = mcp_hub._brain_dang_mo
 mcp_hub._brain_dang_mo = lambda: (str(_B3), "phien")
 try:
     check("with no header, an outside brain used last is not handed to another account",
-          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, None) == (None, "", ""))
+          as_turn({"user_id": "tam"}, mcp_hub.resolve_vault, None)[0] is None)
+    check("D10: with no header, the account's turn uses its own brain, never the brain used last",
+          as_turn(_WORK_TURN, mcp_hub.resolve_vault, None)[0] == str((_BRAINS / "Work").resolve()))
     check("but is to the owner, as before", as_turn({"user_id": "owner"}, mcp_hub.resolve_vault, None)[:2]
           == (str(_B3), "phien"))
 finally:
@@ -272,6 +290,58 @@ check("the owner naming an outside folder through the hub is served as before",
       as_turn({"user_id": "owner"}, mcp_hub.resolve_vault, str(_B3))[:2] == (str(_B3.resolve()), "header"))
 check("usable() refuses another account when the folder cannot even be read",
       bs.usable("\0bad", _BRAINS, "tam") is False and bs.usable("\0bad", _BRAINS, "") is True)
+
+# A link added or removed by hand counts within RECHECK_S, and not before: the answer is kept that long.
+_clock = [1000.0]
+_real_time = bs.time
+
+
+class _Clock:
+    @staticmethod
+    def monotonic():
+        return _clock[0]
+
+
+bs.time = _Clock
+try:
+    bs.forget()
+    _LATE = _TMP / "late-target"
+    _LATE.mkdir()
+    check("recheck: a far folder is outside", not bs.listed(_LATE, _BRAINS))
+    try:
+        os.symlink(_LATE, _BRAINS / "Late", target_is_directory=True)
+        _clock[0] += bs.RECHECK_S / 2
+        check("recheck: a link made by hand is not seen while the answer is kept", not bs.listed(_LATE, _BRAINS))
+        _clock[0] += bs.RECHECK_S
+        check("recheck: it is seen once RECHECK_S has passed", bs.listed(_LATE, _BRAINS))
+        os.unlink(_BRAINS / "Late")
+        _clock[0] += bs.RECHECK_S + 1
+        check("recheck: and a link removed by hand stops counting the same way", not bs.listed(_LATE, _BRAINS))
+    except (OSError, NotImplementedError) as e:
+        print(f"skip recheck links: {e}")
+finally:
+    bs.time = _real_time
+    bs.forget()
+
+
+class _Stat:
+    st_mode = 0o040755      # a folder to os.path.islink, which reads os.lstat too
+    st_reparse_tag = bs._JUNCTION_TAG
+
+
+_real_isjunction = getattr(os.path, "isjunction", None)
+_real_lstat = bs.os.lstat
+try:
+    if _real_isjunction is not None:
+        del os.path.isjunction
+    bs.os.lstat = lambda p: _Stat()
+    check("a Windows junction on Python before 3.12 is a link (reparse tag)", bs._is_link(str(_TMP)))
+    bs.os.lstat = lambda p: type("S", (), {"st_mode": 0o040755, "st_reparse_tag": 0})()
+    check("a plain folder there is not", not bs._is_link(str(_TMP)))
+finally:
+    bs.os.lstat = _real_lstat
+    if _real_isjunction is not None:
+        os.path.isjunction = _real_isjunction
 
 if _fails:
     raise SystemExit(f"FAILED: {_fails}")

@@ -8,6 +8,265 @@ English entries start at 0.66.0. Every earlier release is described in the Vietn
 
 Format: each release is a `## [x.y.z] - date` block, with changes grouped under `### Added / Fixed / Improved / Security`.
 
+## [0.758.0] - 2026-12-17
+### Improved
+- **People with their own account have their chat history back.** They see their own chats, open them again, rename, delete and start a new one. The owner's chats and other people's never show.
+- **The bell shows for them,** with their own notices only, refreshing when a new one arrives, and they can mark them read.
+- **Their page tells them when Javis has a new version,** as the owner's does.
+- **Each person picks the dashboard language** in the language box at the bottom of the menu, saved to their account so it follows them to any device.
+- A last page only the owner can use now opens Chat next time, and a link to the owner's tasks or inbox shows the "only the owner" line at once instead of waiting and then showing an error.
+
+## [0.757.0] - 2026-12-17
+### Improved
+- **People with their own account see only what they can use.** Their menu holds Chat, Account and the plugin items they are allowed; the bell, model picker, mic and owner-only buttons are gone for them.
+- **Opening an owner page by link shows one short line,** "Only the owner can use this page.", with a button back to Chat, instead of a page full of errors.
+- **Their page no longer sends any request that would be refused.** Nothing changes for the owner.
+
+## [0.756.1] - 2026-12-17
+### Security
+- **Grok Build granted to someone else can no longer read Javis's keys.** The turn stops as soon as Grok tries to read the config folder, a key file or a folder above them, its answer is cleaned of keys before it shows, and the grant warning now says to give it only to someone you trust as much as yourself.
+- **Other users cannot read the owner's private logs in a shared brain.** The owner's chat transcripts, files received on Telegram and from customers, and background run logs can no longer be read, listed or found, even with that brain open to them.
+- **Locking an account or taking access back now stops a turn already running**, and stored tool results open only to someone granted that connection.
+### Fixed
+- **Removing an account leaves nothing to a new account with the same name**: old teams, chats, jobs, uploads and notices do not carry over, accounts removed before this version included. Team mention notices for other users no longer count against the owner's notification settings and budget.
+
+## [0.756.0] - 2026-12-17
+### Improved
+- **Messages a bot does not answer still reach the bot inbox.** A blocked group, group talk that does not call the bot, a person the bot does not answer, outside active hours or a chat with the AI off: the message is kept with its group or chat for staff to read and answer by hand, with no AI call and no bell. Pictures and files are kept per chat. A Zernio bot that is switched off keeps syncing into the inbox (#2237, #2515).
+- **A private customer message outside active hours rings the bell.** At most once per customer per the bot's bell gap, not when staff just answered that customer; clicking opens the chat (#2280).
+- **Each brain shows only its own channel accounts, bots and customer chats** when "All brains" is off: Channels, Conversations, Stats and Javis's inbox tools. Older records with no brain show in the default brain (#2452).
+- **Assistants on Antigravity CLI answer in team chats**, in a turn with no tools at all (#2271).
+- **Zalo groups: one member sending several messages close together gets one answer.** Pictures sent while the bot is answering that member join the same answer; other members' messages are never merged (#2372).
+### Fixed
+- **Customer bots no longer answer over a staff member.** The bot checks again right before every send, even when composing outlasted the reply wait. A staff message that reaches Javis before the customer's message is judged again when the customer's message arrives (#2524).
+- **Owner identity is decided by the system.** Each bot turn states whether the sender is the owner, from the bot's "Bot owner" list; memory notes, customer profiles or a sender's own claim cannot change it (#2485).
+- **A customer bot's per-turn lookup data is no longer cut short.** The cap goes from 900 to 1,600 characters, and a cut is logged on the server (#2489).
+- **On an iPad with a hardware keyboard, Enter sends.** Phones are unchanged; Cmd/Ctrl+Enter always sends (#2486).
+
+## [0.755.0] - 2026-12-17
+### Added
+- Answers can include charts, images, diagrams and filterable tables in chat. Drag sliders to try different estimates.
+- Tick a checklist item or press plus to add it to My Tasks. Linked items share their completion status.
+
+## [0.754.0] - 2026-12-17
+### Added
+- **A plugin can add one item to the side menu.** The item sits in one of the existing groups and opens the plugin's page right inside the Javis frame, in Javis's light or dark look and font. With no plugin installed the menu is as before.
+- **The item's name follows the chosen language.** A plugin can add Vietnamese and English words for its item.
+- **People with their own account see only the brains they were given.** The brain picker says which ones are read only, and has no create, upload, delete, rename, export or reorder buttons.
+
+## [0.753.0] - 2026-12-17
+### Added
+- **People with their own account arrange the side menu.** Open it from "Arrange menu" on the Account page, then drag the handle or tap the up and down arrows; each item moves inside its group and Chat always comes first.
+- **The order is saved with the account**, so the menu looks the same on every device. A "Back to the default order" link undoes it. The owner keeps the default order.
+
+## [0.752.0] - 2026-12-17
+### Added
+- **People with their own account link Telegram and Zalo on their Account page.** One tap shows a large 6-digit code with a 10-minute countdown, a copy button and three steps. For Telegram a button opens the owner's bot directly.
+- **Linked chats show as a list.** Each chat has its own Unlink; unlinking every chat sits at the end and asks once.
+- **A channel the owner has not turned on shows greyed out** and says to ask the owner.
+
+## [0.751.0] - 2026-12-17
+### Added
+- **Other users can join a team chat.** The owner adds an account that is granted the team's brain; that person reads and writes in the team, and each message keeps its real sender. Their screens come later.
+- **Each person has their own unread count and notices.** Someone named in a message gets one notice in their own inbox, unless they muted the team. Another person reading never clears the owner's unread mark.
+### Security
+- **Taking access back works at once.** A person removed from the team, locked, or no longer granted the brain stops reading and getting new messages. The team's assistants never read or answer other users' messages, since they run with the owner's rights.
+- **Other users' words never pass for the owner's.** Their messages stay out of Javis's learning and memory, show on the owner's Team page with the sender's name, and they never see server errors or the owner's plan details.
+
+## [0.750.1] - 2026-12-17
+### Fixed
+- **Customer bots no longer send Javis's internal notices.** Notices such as "stuck repeating a step" or "out of tool rounds" now fail the turn: the customer gets nothing and the person on duty is alerted like any failed turn (#2481).
+- **Customer bots no longer open with narration of their own lookup**, such as "I have enough information, so here is the reply:" (#2490).
+- **Full-access bots on the ChatGPT plan get new rules on the next turn.** Rules added after the first message used to miss an open conversation (#2468).
+- **Bot channel settings are no longer renamed to `.hong` when a file is only briefly unreadable.** Only a truly broken file is set aside, and an earlier copy is never overwritten. The MCP connection list is no longer saved empty over the real file (#2505, #2512).
+- **Javis no longer holds hundreds of connections to the conversation store.** Each thread closes its connection when it ends, readers are capped at 16, and on macOS Javis raises the open-file limit itself (#2512).
+- **The brain backup no longer gets stuck on one huge text file.** Text files over 50 MB are skipped and named on the sync page (change the cap with `JAVIS_SYNC_TEXT_MAX_MB`, at most 95 MB). A backup already stuck because GitHub refused a file over 100 MB clears itself (#2513).
+- **Zalo bots send an approved multi-message reply in full**, up to 8 messages (#2291).
+- **Reports sent over Telegram are formatted like chat replies and arrive in full**, split into up to 8 messages instead of cut at 3,900 characters. Tables become rows and local links become their labels (#2470).
+- **Assistants are no longer marked missing while their file is still there.** Javis Core always shows, and inherited assistants and accented file names on macOS are recognised (#2500).
+- **On phones, system Back on the Chatbot page returns to the list** instead of leaving the app (#2445).
+- **The background-job watcher skips git's fsmonitor process**, and its notices follow the screen language (#2446).
+- **The group reply filter knows which group a message came from** (#2287).
+- **A Docker update that did not take is reported on the Updates page.** It names both versions and the commands to run, instead of waiting 10 minutes and pointing to update.log (#2514).
+
+## [0.750.0] - 2026-12-17
+### Added
+- The owner can give one account Grok Build's or Antigravity's own tools, through the permission provider (question `kind: "engine"`). Without it both engines answer as before.
+- A granted Grok reads files with its own tools only; files are written through Javis's tools, with that person's rights. Grok's own web tools are off; web search goes through Javis's tools. An unknown step stops the turn.
+- A granted Antigravity runs its own tools in an empty scratch folder. Reaching outside it or running a command is still always refused.
+- A warning and a label for each engine, for the member screen to reuse.
+### Security
+- The grant is asked again while the turn runs, each time the engine reports something. Taken back, the turn stops and its text is dropped.
+- Every grant and every revoke is written to the security log.
+
+## [0.749.2] - 2026-12-17
+### Security
+- **An account given a sub brain no longer sees anything of its main brain unless it is given the main brain too.** Before, that account's chat turn could still load the main brain's skills, find them, and read the main brain's assistants, skills and workflows in the sub brain's index file. The main brain's skills, assistants, workflows, shared memory and wiki now reach only someone who may open the main brain. Given it, the account reads it (read only); taken back, it stops at the next call.
+- **An account's chat turn uses only the brain its chat is in.** When Claude Code or Antigravity calls the hub for that account, the hub no longer takes another brain named in the call, and no longer falls back to the brain the owner opened last when the call names none. The brain grant is asked again at every call.
+- A sub brain's `Javis/index.md` now lists only its own items, with one line pointing at the main brain's index.
+### Improved
+- Added an isolation acceptance suite: a test account walks every door (every engine's toolkit, the hub, the system prompt, the chat, Telegram, Zalo, every owner web route, plugin pages, background work) and gets nothing outside the brain it was given.
+- A sub brain's skill search now refreshes when its main brain adds or changes a skill.
+
+## [0.749.1] - 2026-12-17
+### Improved
+- **Claude Code chats say when a turn has no Javis tools.** If Claude could not connect the tool hub or the plugin tools such as Zalo, the chat shows one line naming what failed, instead of the assistant only saying it has no tools. The server log gets a `[claude mcp]` line as evidence, and the next turn starts a new Claude process.
+
+## [0.749.0] - 2026-12-16
+### Added
+- **Sub brains.** When you create a brain, choose where it goes: a main brain, or a sub brain inside a main brain. A sub brain reads everything in its main brain and shares its assistants, skills and workflows; its own notes and memory stay in it.
+- **The brain picker lists sub brains under their main brain.** Each group folds into one "N sub brains" line, only the group in use opens by itself, and "Add a sub brain" sits inside the group. The (i) beside the title explains sub brains. The top button reads "Main brain › Sub brain".
+### Improved
+- Long brain names now wrap instead of being cut.
+- The brain picker asks for node counts only for the rows it shows, so many sub brains in a closed group do not slow it down.
+
+## [0.748.4] - 2026-12-16
+### Improved
+- A sub brain sees and uses the agents, skills and workflows of its main brain. One of the same name in the sub brain wins. Editing an inherited one makes the sub brain's own copy first, so the main brain is never changed.
+
+## [0.748.3] - 2026-12-16
+### Improved
+- Groundwork for sub brains: a brain can name its main brain. In a sub brain Javis knows where the main brain is, loads its shared memory (read only) and can read its notes, while everything written stays in the sub brain. A sub brain cannot be the default, and a main brain that still has sub brains cannot be deleted yet. The screens to create one come in a later release.
+
+## [0.748.2] - 2026-12-16
+### Fixed
+- Eleven test files written for pytest ran none of their tests in CI and still showed green. Each now hands itself to pytest when run, and a new check fails when a test file lacks that.
+### Improved
+- Rebuilding the memory index after one memory changes is about three times faster in a brain with a few thousand memories.
+
+## [0.748.1] - 2026-12-16
+### Security
+- **Antigravity turns of chatbots and of accounts other than the owner no longer read or write the machine's shared temp folder.** Measured on a real machine: Antigravity asks permission before anything outside its working folder, except the system temp folder. Each turn now gets its own temp folder inside its own empty folder, so agy reaches nothing outside without Javis refusing it.
+- **The Antigravity bot isolation tests now really run in CI.** The file had no runner, so CI reported it green without checking anything.
+
+## [0.748.0] - 2026-12-16
+### Added
+- **An account other than the owner talks to Javis through Telegram or Zalo under its own rights.** Each account has one switch per channel. Once on, the person gets a six-digit code, sends it to the owner's bot from a private chat, and from then on messages run exactly like their web chat: same brains, same rights, same model. Text only, no owner commands, /unlink to unlink.
+### Security
+- **Only the owner can set a chatbot to full access**, including a per-chat exception.
+- **The owner's Telegram and Zalo bots run an owner turn only for a chat on the allow list**, queued messages included. A stranger sending a command to the owner's Zalo bot (switch model, switch brain...) now gets the pairing code instead of the command running.
+
+## [0.747.2] - 2026-12-16
+### Fixed
+- **Making another brain the default no longer empties the project menu.** The new default's menu used to lose its projects while the old default's showed up there. Each project now stays with its own brain, and existing ones are put back where they belong on restart.
+
+## [0.747.1] - 2026-12-16
+### Fixed
+- **Images pasted into the chat work on an API key.** With OpenRouter, Gemini API, Anthropic API and the other API engines, an image dropped or pasted into the chat never reached the model, and Javis asked you to copy the text out of it. The image now rides the chat turn and the model running it looks at it. A model that does not take images gets the turn again without them and says plainly that it cannot see images.
+- **The Claude Code card on Windows says when there is no long-lived token.** A machine running on the claude.ai sign-in with no one-year token pasted now shows the amber "No backup token" row next to Paste token, instead of the button alone.
+
+## [0.747.0] - 2026-12-16
+### Added
+- **Disconnect several Facebook Pages at once.** The connected Pages dialog has a tick box on each Page, a "Select all" box and a "Disconnect selected" button. Select all ticks only the Pages the search shows, so searching an App ID then selecting all removes just that app's Pages. The end shows how many were removed, which bots switched off and which Pages failed.
+- **A Connect Instagram button on each Page** without Instagram: it opens the connect form with the Page's app and Messenger + Instagram already picked.
+### Improved
+- **A tidier Meta connect form.** "What to connect" is two choice cards: Messenger (works with any app, picked by default) or Messenger + Instagram, then one Log in with Facebook button. A new Meta app without Instagram permissions no longer gets "Invalid Scopes" from Facebook on its very first login. The Cancel button is gone (the dialog has its X) and "Paste a token" is a small link.
+- **Logging in again keeps each connected Page's comment mode**: the form's comment picker applies to new Pages only, so moving Pages to another app or adding Instagram keeps what each card says.
+
+## [0.746.0] - 2026-12-15
+### Added
+- Before updating, Javis checks every installed pack and plugin against the version it is about to install. A pack whose stated range leaves the new version out, or a plugin built for a plugin API number the new core dropped, is named, and the owner chooses: update anyway, or wait for a new version of it. With nothing in the way the update runs as before.
+- The plugin API now has a supported range (`OLDEST` to `VERSION`), so a later core can drop an old number and old plugins are flagged ahead of time.
+
+## [0.745.0] - 2026-12-15
+### Added
+- Every model call in the usage ledger now records the person (the owner or which account), the brain, the conversation and the channel. Background work (reminders, loops, webhook workflows) and channel, chatbot, team and pulse turns record the brain they ran in. This is the base for splitting usage by person and by brain later.
+### Fixed
+- The owner's Grok Build and Antigravity chats never wrote any usage, so the usage page was missing those two engines entirely. Every turn is recorded now.
+- Grok Build reports a turn's tokens twice (a `usage` line, then again on `end`), so Grok turns on outside channels and in accounts' chats were counted double. Each turn now counts once.
+
+## [0.744.0] - 2026-12-15
+### Added
+- Each account other than the owner keeps its own choices: menu order, voice, default brain and main model, read and changed through `GET /me/prefs` and `POST /me/prefs`. The owner's choices stay on the Settings and Models pages.
+- A new chat of an account opens on its own default brain and runs on the model it picked. Voice notes in its turns use its own voice.
+### Security
+- A stored brain or model is only a wish, checked again on every turn: only a brain the account may open, only a model connected on this install and granted by the owner (its turns spend the owner's key or plan). A grant taken back, a key removed or a card signed out falls back to the install's choice. Removing an account removes its choices.
+- A choices file that cannot be read is never overwritten, so other accounts' choices are not lost.
+
+## [0.743.1] - 2026-12-15
+### Security
+- The owner's Zalo bot no longer sends background results to a chat outside its allowed list while the list is empty, the same as the Telegram bot.
+### Fixed
+- A stranger who keeps messaging the Telegram bot (even after the owner presses Skip) rings the bell once a day, instead of once for every new code.
+- The Zalo bot docs no longer say an empty Telegram list lets anyone in.
+
+## [0.743.0] - 2026-12-15
+### Security
+- The owner's Telegram bot now answers only the chats in its allowed Chat ID list. An empty list means nobody can use it yet. Before, an empty list let anyone who found the bot use Javis with the owner's full rights (shell, files, MCP).
+- Javis also no longer sends background messages to a Telegram chat outside the list while the list is empty.
+### Improved
+- No Chat ID lookup needed: a stranger who messages the bot gets a pairing code and shows up on the Telegram tab of the Channels page with their name and code, for the owner to Allow or Skip. The bell rings when someone new is waiting. A machine running with an empty list gets a notice explaining the switch.
+
+## [0.742.0] - 2026-12-15
+### Security
+- **Files sent in chat are now kept apart for each person.** Every account besides the owner has its own part of
+- **Uploads of other accounts are capped.** At most 25MB a file and 200MB a person over the last few days, so nobody
+### Improved
+- **An account that is granted it can send files in its own chat.** Javis reads such a file in that person's own
+
+## [0.741.0] - 2026-12-15
+### Security
+- An account other than the owner now only reads a brain it was granted. Writing is a grant of its own from user management (for example for an admin, or for a person's own brain), asked again at every write so taking it back holds at once.
+### Improved
+- When a brain is read-only for that person, Javis says so and puts the content in its answer instead of trying to write a file.
+
+## [0.740.0] - 2026-12-15
+### Added
+- A signed-in account that is not the owner can now chat in its own confined lane: no shell, no direct file access, only hub tools within the access the owner granted. Each account sees only its own chats and running turns.
+- It opens only a brain of the list that is granted to it (the default brain too). Every model the owner picks runs, each held on its own path; Grok Build runs with no tools.
+### Security
+- Claude Code and Antigravity in such a turn hold only that turn's key, never the install's hub token.
+- Such an account cannot write a brain's memory, skills, agents, workflows or instruction files such as CLAUDE.md, CLAUDE.local.md and AGENTS.md, which the owner's own turns load as instructions. Self-learning, chat recall and the outside AI's chat tools skip such an account's chats too.
+- The hub always gives such a turn a customer bot's tool list, whatever its caller passed: no terminal, no writes into folders that hold code that runs (plugins, loops, .git, .claude).
+- The main model's own errors are not shown to such an account, as they can name the owner's keys or plans.
+### Improved
+- A Windows junction is recognized as a linked brain on Python 3.10 and 3.11 (it was wrongly refused).
+
+## [0.739.0] - 2026-12-15
+### Improved
+- **Decide a failed-check job right in the chat.** The card in the chat now has what the Jobs tab has: the work done, the open points with tick boxes, "Use the result" and "Run it again", and an optional note.
+- **One tap and it is done.** The card's buttons act at once instead of sending a message for the AI to read, so they are faster, use no model turn and cannot be misread.
+- **The chat and the Jobs tab always agree.** A pick made in one updates the other, and the chat card turns into "Result used" or "Sent back to run again".
+- **Nothing is missed in another conversation.** A job no chat gave reports to Javis Core; the chat you have open shows one line with an "Open" button that takes you there.
+
+## [0.738.0] - 2026-12-15
+### Added
+- **The Storage tab shows what fills the disk.** A colour bar and a list from largest to smallest: Docker, backups, trash, caches, logs, brains, Javis data, system. Each row says Safe to clean, Ask first or Keep, matching what Ask AI to clean up may do.
+### Improved
+- **A clear banner when the disk is nearly full**, at the top of the page: how much is left, how much is safe to clean, with Ask AI to clean up and a way to the details. The Storage card turns to the warning colour.
+- **The Ask AI to clean up request carries the measured groups**, so the AI knows where to look first.
+
+## [0.737.0] - 2026-12-15
+### Added
+- **Store channels can now bring comments into the inbox**, like Facebook comments: they sit under Comments, show the post card on top, and every comment has a Reply button. The Pancake chat pack uses this for TikTok, Shopee, Lazada... comments.
+### Improved
+- **Channel account settings can offer a choice**, not only a number, so a channel pack can let you pick a mode (such as how comments are handled).
+
+## [0.736.0] - 2026-12-15
+### Added
+- **Javis cleans up old Codex session logs.** Once a day, logs not written for 7 days are deleted, and each ChatGPT account keeps its logs under 3 GB (oldest first when over). The Codex folder no longer grows to tens of GB.
+- **Old chats still carry on.** A chat in use keeps writing to its log, so it stays; a chat left for longer is re-seeded from Javis's own history on its next turn. Token statistics are refreshed before each cleanup, so no figures are lost.
+- Change it with `JAVIS_CODEX_LOG_DAYS` and `JAVIS_CODEX_LOG_MAX_GB`, or turn it off with `JAVIS_CODEX_LOG_CLEANUP=0`.
+
+## [0.735.0] - 2026-12-15
+### Improved
+- **Failed-check cards are shorter and easier to read.** The first line says "Done, 3 points not met", the work done comes first, each open point is one short plain line, and ids and times fold under "Show details". The card is amber now; red is kept for real errors.
+- **Tick what to redo instead of typing.** Press "Use the result", or tick a few points and press "Redo 2 points" to fix only those.
+- **Minor slips no longer stop a job.** A few minutes off or rough wording lets the job finish, with the slips noted in the result instead of a red card asking you to choose.
+- **The failed-check message is short and has buttons.** On Telegram and in the chat it carries the result, the open points and two buttons, "Use the result" and "Run it again".
+
+## [0.734.0] - 2026-12-15
+### Added
+- **The machine keeps only the code copies of chats being worked in.** When a chat starts a turn, the other Dev chats quiet for more than 30 minutes give their working folder back. A merged PR or an archived chat frees that chat's folder at once. Small VPS machines no longer fill up with old worktrees.
+- **No work is lost.** A folder goes only when it holds no unsaved edit and every commit is on GitHub; a chat that is running, waiting for CI or has an open PR keeps it. Message that chat again and Javis rebuilds the folder on the branch it was using.
+- Change the 30 minutes with `JAVIS_WORKTREE_KEEP_MINUTES` (0 keeps only the chat running now), or turn it off with `JAVIS_WORKTREE_CLEANUP=0`.
+
+## [0.733.0] - 2026-12-15
+### Improved
+- **System health is now a tab of the Resources page**, next to Alerts, instead of a button on the Updates page. Background failures and interface errors show as two compact cards that read better on a phone.
+### Added
+- **An "Ask AI to clean up" button on the Storage card and in the Clean up dialog.** It opens the chat with the request already typed, disk figures included: the AI finds what fills the disk, removes what is safe and asks before deleting anything else. The text is filled in, not sent.
+
 ## [0.732.2] - 2026-12-14
 ### Security
 - **An account that is not the owner can use only the brains in the brains folder.** If it asks for another folder on the machine, its chat turn gets the default brain and the connection hub gives it no brain at all, even when the path comes in a header. Each refusal is written to the record of folders outside the list.

@@ -75,6 +75,20 @@ async def test():
                   message(now, "q2", "@Ari Assistant xem ảnh này", replyTo={"msgId": "bill2"})]
         assert channel._merge_ari_group(CONNECTION["id"], quotes) == quotes
 
+        # Upstream #2372 joins a member's follow-up to the answer being written. The COO must not: an "ok" typed
+        # meanwhile would approve a draft nobody has seen. Other agents keep the upstream behavior.
+        bot._member_turns[("g1", "u1")] = [{"called": True, "mentioned": True, "reply_to_bot": False}]
+        follow_up = message(now, "early-ok", "ok")
+        seq = channel.group_turn_seq(CONNECTION["id"], "g1", "u1")
+        channel.group_turn_seq(CONNECTION["id"], "g1", "u1")
+        assert bot._own_turn_in_flight(follow_up, "g1") is None
+        assert not channel.co_tin_moi(CONNECTION["id"], "g1", seq, "u1")
+        with patch.dict(CONFIG, {"agent": {"slug": "some-other-agent"}}):
+            assert bot._own_turn_in_flight(follow_up, "g1") == {"mentioned": True, "reply_to_bot": False}
+            assert channel.co_tin_moi(CONNECTION["id"], "g1", seq, "u1")
+        anchored = message(now, "anchor", "xem\n@Ari Assistant", group_anchor_text="xem")
+        assert channel.nhan_dien_goi(CONNECTION["id"], anchored, ("Ari Assistant",)) == (False, False)
+
         assert channel._batch_ready(bot, (CONNECTION["id"], "g1", "u1"), {"first": now - 45, "cuoi": now}, now)
         assert channel._cho_cua(bot, "u3") == 10
         with patch.dict(CONFIG, {"quiet_wait_s": 0}):

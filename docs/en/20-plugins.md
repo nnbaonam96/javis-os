@@ -195,6 +195,8 @@ The `tools` and `hooks` fields here only exist **to display the chips on the car
 
 If the plugin uses something only a newer Javis has, add a line `requires_api: <number>`. Javis loads the plugin only when it offers that number; otherwise the plugin card says Javis needs an update. The current number is in `ctx.api_version` (1 today). Leave the line out and the plugin runs on every version.
 
+When a new core drops an old number for good (a change that breaks plugins), a plugin stating that number is no longer loaded. Before updating, Javis checks every installed pack and plugin against the version it is about to install. If something would stop, Javis names each one and asks: update anyway, or wait for the pack to get a new version.
+
 ### Step 3: Write plugin.py
 
 ```python
@@ -300,7 +302,7 @@ Rails Javis enforces, which a plugin cannot loosen:
 
 - **No plugin listening means the prompt is byte-for-byte** what it was before this hook existed.
 - The core **never writes the sender id into the prompt itself**. Only the line a plugin returns goes in, so a plugin should return a verdict ("verified") rather than echo the id.
-- Each line is forced to **one line**: newlines, control, bidi and zero-width characters become a space, and it is cut at **300 characters**. Several plugins give one line each, **900 characters** in total. The text `<operator_context>` is stripped from a line so nobody can close the block.
+- Each line is forced to **one line**: newlines, control, bidi and zero-width characters become a space, and it is cut at **1,200 characters**. Several plugins give one line each, **1,600 characters** in total. A cut is written to the server log (at most one line an hour per plugin), never dropped silently. The text `<operator_context>` is stripped from a line so nobody can close the block.
 - A callback that raises or takes longer than **2 seconds** is skipped and logged, and the reply goes on. A synchronous callback runs in a worker thread so it cannot stall other chats.
 - Each callback gets **its own copy** of the keys: whatever one plugin edits, the next one does not see.
 

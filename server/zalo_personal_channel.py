@@ -1802,10 +1802,11 @@ def anh_rieng_gan_day(conn_id: str, thread: str, now: Optional[float] = None) ->
         return ()
     return v
 _VIEC: set = set()                  # giữ tham chiếu task đang chạy, kẻo bị thu gom giữa chừng
-_GOM: Dict[tuple, dict] = {}        # (connection, thread[, group sender]) -> messages waiting for a quiet gap
+_GOM: Dict[tuple, dict] = {}        # (conn_id, thread) -> {"evs": [...], "cuoi": ts}: chat riêng đang chờ khách nhắn xong
 _NONG: Dict[str, float] = {}        # conn_id -> giờ thấy tin khách chat riêng gần nhất (đọc dày, xem `_nhip_cua`)
-_SEQ: Dict[tuple, int] = {}         # (conn_id, thread) -> số tin khách chat riêng CÓ CHỮ đã thấy (xem "Câu trả lời đã cũ")
-_BO_DO: Dict[tuple, dict] = {}      # (conn_id, thread) -> {"texts": [...], "n": số lần bỏ, "luc": giờ}: tin khách của câu trả lời đã bỏ
+_SEQ: Dict[tuple, int] = {}         # (conn_id, thread) -> số tin khách chat riêng CÓ CHỮ đã thấy (xem "Câu trả lời đã cũ");
+                                    # (conn_id, group, sender) -> the same per group member (issue #2372)
+_BO_DO: Dict[tuple, dict] = {}      # same keys -> {"texts": [...], "n": số lần bỏ, "luc": giờ}: tin khách của câu trả lời đã bỏ
 _ID_MINH: Dict[str, dict] = {}      # conn_id -> {"uid", "ten"} của CHÍNH nick này, học từ tin của nó
 
 # The Zalo connection can restart without replaying an own message. Retain only
@@ -1937,6 +1938,7 @@ def nhan_dien_goi(conn_id: str, ev: dict, ten_khac=()) -> tuple:
     KHÔNG dùng tên Agent/bot: "@Lan" trong nhóm thường là một thành viên tên Lan.
     Không nhận ra thì cùng lắm chế độ Tự đánh giá vẫn bắt được câu hỏi thuộc tài liệu.
     """
+    ev = _ari_anchor_event(ev)
     minh = _ID_MINH.get(str(conn_id)) or {}
     # A restart clears _ID_MINH. Recover a recently verified self identity
     # without trusting arbitrary @Name text or treating other people's tags as ours.
@@ -2534,10 +2536,29 @@ def _run_bot_events(tb: Any, events: list) -> None:
 # chat riêng trong `NONG_GIAY` giây qua được đọc mỗi `NHIP_NHANH` giây (`_nhip_cua`). `zalo_get_messages`
 # đọc bộ đệm của tiến trình MCP trên máy, không hỏi máy chủ Zalo, và chỉ tài khoản đang nóng đọc dày.
 #
-# Nhóm mặc định đi từng tin. COO Ari gom riêng theo từng người gửi để giữ đúng danh tính và tin được trả lời.
+# NHÓM không chờ trước: ở nhóm mỗi tin còn đi qua nhận diện tag và bộ phán xử (nhớ ngữ cảnh theo từng tin,
+# đúng thứ tự giữa nhiều người), và tin gọi bot được trả lời ngay. Issue #2372: messages of ONE member that come
+# close together still end in one answer, by the same idea as "Câu trả lời đã cũ" below, keyed by (group, sender):
+# a member's message that will be answered makes that member's earlier answer still being written stale, and photos
+# the member sends while their own call is being answered join it (`channels.zalo_personal.Transport.xu_ly`). Other
+# members' messages are never merged into it. Chế độ Tự đánh giá vẫn chờ `NHUONG_GIAY` như cũ.
 CHO_KHACH_IM = 5        # giây khách phải im ở chat riêng trước khi bot trả lời; 0 = giao từng tin ngay như trước 0.128.0
 MAX_GOM_TIN = 50        # trần số tin giữ cho một cuộc chat đang gom (người lạ dán cả trăm dòng thì không phình theo)
 MAX_FILE_GOP = 5        # trần số file một lượt gộp mang theo để tải (gửi cả chục file thì lấy mấy file cuối)
+
+
+def ari_keeps_group_turns(conn_id: str) -> bool:
+    """The Ari COO finishes and sends every group turn. Its messages are already batched before a turn, and an "ok"
+    typed while it is still writing must not be joined to a draft its sender has not seen (upstream issue #2372)."""
+    import ari_zalo_batching
+    tb = _BOTS.get(str(conn_id))
+    return ari_zalo_batching.enabled((tb.cfg_fn() if getattr(tb, "cfg_fn", None) else None) or {})
+
+
+def _ari_anchor_event(event: dict) -> dict:
+    """A merged Ari group batch is addressed by the message that called the bot, not by its whole text."""
+    metadata = event.get("metadata") or {}
+    return dict(event, text=metadata["group_anchor_text"]) if "group_anchor_text" in metadata else event
 
 
 def _queue_ari_group(tb: Any, conn_id: str, event: dict) -> bool:
@@ -2739,6 +2760,9 @@ def xa_hang_cho(conn_id: str, luc: Optional[float] = None) -> int:
 # chữ của khách trong lượt đó được giữ lại (`bo_do_gui`) để lượt kế tiếp, vốn đang chờ khoá cuộc chat, đọc
 # cùng tin mới và trả lời MỘT lần (`lay_bo_do`). Tối đa `MAX_BO_DO` lần liền, để khách nhắn mãi không bao giờ
 # nhận được câu nào.
+#
+# Groups (issue #2372) use the same counters per member (`group_turn_seq`): there is no wait before a turn, so it only
+# joins what one member sends while the bot is still answering that member.
 MAX_BO_DO = 3           # số lần liền một cuộc chat được bỏ câu đã cũ; tới đó thì gửi dù khách còn nhắn thêm
 BO_DO_TUOI = 300        # giây: chữ giữ lại quá cũ thì bỏ, không trộn vào một cuộc trò chuyện đã nguội
 
@@ -2750,21 +2774,48 @@ def _dong_dau_seq(ev: dict, khoa: tuple) -> dict:
     return dict(ev, metadata=md)
 
 
-def co_tin_moi(conn_id: str, thread: str, seq_cuoi: int) -> bool:
-    """Từ lúc lượt có dấu `seq_cuoi` được giao, khách có nhắn thêm chữ vào cuộc chat này không."""
-    return _SEQ.get((str(conn_id), str(thread)), 0) > int(seq_cuoi)
+def _turn_key(conn_id: str, thread: str, sender: str = "") -> tuple:
+    """Key of one person's turns: the chat in a private chat; the chat AND the sender in a group (issue #2372), so one
+    member's messages never make another member's answer stale or ride along in it."""
+    return (str(conn_id), str(thread), str(sender)) if sender else (str(conn_id), str(thread))
 
 
-def bo_do_gui(conn_id: str, thread: str, texts: List[str], n: int) -> None:
-    """Giữ chữ của khách trong một lượt có câu trả lời đã bỏ, cho lượt kế tiếp đọc lại."""
+def co_tin_moi(conn_id: str, thread: str, seq_cuoi: int, sender: str = "") -> bool:
+    """Từ lúc lượt có dấu `seq_cuoi` được giao, khách có nhắn thêm chữ vào cuộc chat này không. `sender` (group): the
+    count of that one member, see `group_turn_seq`."""
+    if sender and ari_keeps_group_turns(conn_id):
+        return False
+    return _SEQ.get(_turn_key(conn_id, thread, sender), 0) > int(seq_cuoi)
+
+
+def group_turn_seq(conn_id: str, thread: str, sender: str) -> int:
+    """Issue #2372: one more message of this group member is on its way to a turn (or photos that join the member's
+    turn still being answered). Returns the new count: a turn of the same member stamped with a smaller one is stale."""
+    k = _turn_key(conn_id, thread, sender)
+    if len(_SEQ) > 5000:
+        # Only a live turn compares against these counts, and a group key is made again on its member's next message.
+        for x in [x for x in _SEQ if len(x) == 3]:
+            _SEQ.pop(x, None)
+    _SEQ[k] = _SEQ.get(k, 0) + 1
+    return _SEQ[k]
+
+
+def bo_do_gui(conn_id: str, thread: str, texts: List[str], n: int, sender: str = "", photos=None,
+              called: bool = False) -> None:
+    """Giữ chữ của khách trong một lượt có câu trả lời đã bỏ, cho lượt kế tiếp đọc lại. Group turns (issue #2372) also
+    keep the photos the dropped turn showed (`[{url, msg}]`) and whether that member had called the bot."""
     texts = [t for t in texts if str(t or "").strip()]
-    if texts:
-        _BO_DO[(str(conn_id), str(thread))] = {"texts": texts[-MAX_GOM_TIN:], "n": int(n), "luc": time.time()}
+    photos = [x for x in (photos or []) if isinstance(x, dict) and x.get("url")]
+    if texts or photos:
+        o = {"texts": texts[-MAX_GOM_TIN:], "n": int(n), "luc": time.time()}
+        if sender:
+            o.update(photos=photos[-MAX_GOM_TIN:], called=bool(called))
+        _BO_DO[_turn_key(conn_id, thread, sender)] = o
 
 
-def lay_bo_do(conn_id: str, thread: str, now: Optional[float] = None) -> dict:
+def lay_bo_do(conn_id: str, thread: str, now: Optional[float] = None, sender: str = "") -> dict:
     """Lấy (và xoá) chữ khách của các câu trả lời đã bỏ của cuộc chat này; trống nếu không có hay đã nguội."""
-    o = _BO_DO.pop((str(conn_id), str(thread)), None) or {}
+    o = _BO_DO.pop(_turn_key(conn_id, thread, sender), None) or {}
     now = time.time() if now is None else now
     if not o or now - float(o.get("luc") or 0) > BO_DO_TUOI:
         return {}

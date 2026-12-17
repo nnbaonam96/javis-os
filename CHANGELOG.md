@@ -6,6 +6,265 @@ Lịch sử phiên bản Javis OS. Bản mới nhất ở trên cùng. Xem ngay 
 
 Định dạng: mỗi phiên bản là một khối `## [x.y.z] - ngày`, bên dưới nhóm thay đổi theo `### Thêm mới / Sửa lỗi / Cải thiện / Bảo mật`.
 
+## [0.758.0] - 2026-12-17
+### Cải thiện
+- **Người có tài khoản riêng có lại cột lịch sử chat.** Họ thấy các cuộc trò chuyện của chính mình, mở lại, đổi tên, xoá và mở cuộc mới. Chat của chủ và của người khác không bao giờ hiện ra.
+- **Chuông thông báo hiện cho họ,** chỉ với thông báo của chính họ, tự cập nhật khi có thư mới, và đánh dấu đã đọc được.
+- **Trang của họ tự báo khi Javis có bản mới,** như trang của chủ.
+- **Mỗi người tự chọn ngôn ngữ giao diện** ở ô ngôn ngữ cuối menu, lưu theo tài khoản nên đổi máy vẫn giữ.
+- Trang mở lần trước mà chỉ chủ dùng được thì lần sau vào thẳng Trò chuyện; link tới việc hay hộp thư của chủ hiện ngay dòng "chỉ chủ máy", không còn chờ rồi báo lỗi.
+
+## [0.757.0] - 2026-12-17
+### Cải thiện
+- **Người có tài khoản riêng chỉ thấy những gì họ dùng được.** Menu của họ còn Trò chuyện, Tài khoản và mục plugin được cho phép; chuông, chọn model, mic và các nút chỉ chủ dùng được không hiện nữa.
+- **Mở trang của chủ bằng đường link thì hiện một dòng ngắn** "Trang này chỉ chủ máy dùng được." kèm nút về Trò chuyện, thay vì một trang đầy lỗi.
+- **Trang của họ không còn gửi yêu cầu bị từ chối nào.** Máy của chủ không đổi gì.
+
+## [0.756.1] - 2026-12-17
+### Bảo mật
+- **Grok Build được cấp cho người khác không đọc được khoá của Javis.** Lượt đó dừng ngay khi Grok định đọc thư mục cấu hình, file khoá hay thư mục phía trên chúng, chữ trả về được gỡ khoá trước khi hiện, và câu cảnh báo khi cấp nói rõ chỉ cấp cho người bạn tin như chính mình.
+- **Người dùng khác không đọc được nhật ký riêng của chủ trong brain chung.** Bản ghi chat của chủ, file nhận qua Telegram và từ khách, nhật ký chạy nền không còn đọc, liệt kê hay tìm thấy được, kể cả khi họ được mở brain đó.
+- **Khoá hay rút quyền có hiệu lực ngay giữa lượt đang chạy**, và kết quả công cụ đã lưu chỉ mở cho người có quyền với kết nối đó.
+### Sửa lỗi
+- **Xoá một tài khoản không để lại gì cho tài khoản mới cùng tên**: nhóm, cuộc chat, việc, file tải lên và thông báo cũ không chuyển sang người mới, kể cả tài khoản đã xoá từ trước bản này. Thông báo nhắc tên trong nhóm của người dùng khác không còn tính vào ngân sách và cài đặt thông báo của chủ.
+
+## [0.756.0] - 2026-12-17
+### Cải thiện
+- **Tin bot không trả lời vẫn vào Hòm thư bot.** Nhóm bị chặn, tin nhóm không gọi tên bot, người ngoài danh sách, ngoài giờ trực hay chat đã tắt AI: tin vẫn được lưu kèm tên nhóm hoặc cuộc chat để nhân viên đọc và trả lời tay, không gọi AI, không rung chuông. Ảnh và file lưu theo từng cuộc chat. Bot Zernio đang tắt vẫn đồng bộ tin vào Hòm thư (#2237, #2515).
+- **Khách nhắn riêng ngoài giờ trực thì chuông rung.** Mỗi khách báo cách nhau theo khoảng báo chuông của bot, không báo khi nhân viên vừa trả lời khách đó; bấm vào mở thẳng cuộc chat (#2280).
+- **Mỗi brain chỉ thấy tài khoản kênh, bot và chat của mình** khi tắt "Tất cả brain": trang Kênh, Hội thoại, Thống kê và công cụ hòm thư của Javis. Dữ liệu cũ chưa gắn brain hiện ở brain mặc định (#2452).
+- **Trợ lý chạy Antigravity CLI trả lời được trong phòng Nhóm**, trong một lượt không có công cụ nào (#2271).
+- **Nhóm Zalo: một người gửi nhiều tin sát nhau chỉ nhận một câu trả lời.** Ảnh gửi lúc bot đang trả lời người đó được gom vào cùng câu trả lời; tin của người khác không bao giờ bị gộp (#2372).
+### Sửa lỗi
+- **Bot khách không còn trả lời chen ngang nhân viên.** Bot luôn kiểm lại ngay trước khi gửi, kể cả khi soạn lâu hơn thời gian chờ. Tin nhân viên về trước tin khách giờ được xét lại khi tin khách tới (#2524).
+- **Danh tính chủ do hệ thống quyết định.** Mỗi lượt bot nói rõ người đang nhắn có phải chủ không, theo danh sách "Chủ bot" của bot; ghi nhớ, hồ sơ khách hay lời tự nhận không đổi được điều đó (#2485).
+- **Dữ liệu tra cứu mỗi lượt của bot khách không còn bị cắt mất.** Trần nâng từ 900 lên 1.600 ký tự, và khi phải cắt thì máy chủ ghi lại (#2489).
+- **Trên iPad gắn bàn phím rời, Enter gửi tin.** Điện thoại vẫn như cũ; Cmd/Ctrl+Enter luôn gửi (#2486).
+
+## [0.755.0] - 2026-12-17
+### Thêm mới
+- Câu trả lời có thể kèm biểu đồ, ảnh, sơ đồ và bảng lọc ngay trong chat. Kéo thanh trượt để thử các cách tính.
+- Đánh dấu từng mục trong danh sách hoặc bấm dấu cộng để thêm vào Việc của tôi. Các mục đã liên kết dùng chung trạng thái hoàn thành.
+
+## [0.754.0] - 2026-12-17
+### Thêm mới
+- **Plugin thêm được một mục vào menu bên trái.** Mục nằm trong một nhóm có sẵn, bấm vào là trang của plugin mở ngay trong khung Javis, theo giao diện sáng tối và font của Javis. Máy chưa cài plugin nào thì menu y như cũ.
+- **Tên mục đổi theo ngôn ngữ đang chọn.** Plugin thêm được chữ tiếng Việt và tiếng Anh cho mục của nó.
+- **Người có tài khoản riêng chỉ thấy bộ não được cấp.** Bảng chọn bộ não ghi rõ bộ não nào chỉ đọc, và không có nút tạo, tải lên, xoá, đổi tên, xuất hay sắp xếp.
+
+## [0.753.0] - 2026-12-17
+### Thêm mới
+- **Người có tài khoản riêng tự sắp xếp menu bên trái.** Mở từ dòng "Sắp xếp menu" ở trang Tài khoản, kéo tay cầm hoặc bấm mũi tên lên, xuống; mỗi mục đổi chỗ trong nhóm của nó, Trò chuyện luôn ở đầu.
+- **Thứ tự lưu theo tài khoản**, nên mở trên máy nào menu cũng giống nhau. Có link "Về thứ tự mặc định" để quay lại như cũ. Chủ máy vẫn giữ thứ tự mặc định.
+
+## [0.752.0] - 2026-12-17
+### Thêm mới
+- **Người có tài khoản riêng tự gắn Telegram, Zalo ở trang Tài khoản.** Bấm một nút là hiện mã 6 số thật to, đếm ngược 10 phút, có nút chép mã và ba bước làm theo. Với Telegram có nút mở thẳng đúng bot của chủ máy.
+- **Chat đã gắn hiện thành danh sách.** Mỗi chat có nút Bỏ gắn riêng; bỏ gắn mọi chat nằm ở cuối và hỏi lại một lần.
+- **Kênh chủ máy chưa bật thì thẻ xám lại** và nói rõ là cần nhờ chủ máy bật.
+
+## [0.751.0] - 2026-12-17
+### Thêm mới
+- **Người dùng khác vào được nhóm chat team.** Chủ máy thêm một tài khoản đã được cấp brain của nhóm; người đó đọc và nhắn trong nhóm, tin của họ ghi đúng tên người gửi. Phần giao diện cho người dùng sẽ có sau.
+- **Mỗi người có số tin chưa đọc và thông báo riêng.** Ai được nhắc tên trong tin thì nhận một thông báo trong hộp thư của chính họ, trừ khi đã tắt thông báo nhóm. Người khác đọc không làm mất dấu chưa đọc của chủ.
+### Bảo mật
+- **Rút quyền là có hiệu lực ngay.** Người bị bỏ khỏi nhóm, bị khoá hay mất quyền brain thì không đọc, không nhận tin mới nữa. Trợ lý trong nhóm không đọc và không trả lời tin của người dùng khác, vì trợ lý chạy bằng quyền của chủ.
+- **Chữ của người dùng khác không thành lời của chủ.** Tin của họ không vào phần tự học và trí nhớ của Javis, hiện trên trang Team của chủ kèm tên người gửi, và họ không thấy lỗi máy chủ hay thông tin gói của chủ.
+
+## [0.750.1] - 2026-12-17
+### Sửa lỗi
+- **Bot khách không còn gửi câu báo nội bộ của Javis.** Câu kiểu "đang lặp một bước" hay "hết lượt gọi công cụ" giờ làm lượt đó thất bại: khách không nhận gì, người trực được báo như mọi lượt lỗi (#2481).
+- **Bot khách không mở đầu bằng lời kể việc tra cứu**, kiểu "có đủ thông tin rồi nên trả lời luôn:" (#2490).
+- **Bot Toàn quyền chạy gói ChatGPT nhận luật mới ngay lượt sau.** Trước đây luật thêm sau tin đầu không tới được cuộc trò chuyện đang mở (#2468).
+- **File cài đặt kênh bot không bị đổi tên thành `.hong` khi máy chỉ tạm thời không đọc được.** Chỉ file hỏng thật mới bị cất riêng, và không bao giờ ghi đè bản cất trước. Danh sách kết nối MCP không còn bị ghi rỗng đè lên file thật (#2505, #2512).
+- **Javis không còn giữ hàng trăm kết nối tới kho hội thoại.** Mỗi luồng đóng kết nối khi xong, tối đa 16 kết nối đọc, và trên macOS Javis tự nâng giới hạn số file được mở (#2512).
+- **Sao lưu brain không còn kẹt vì một file chữ quá lớn.** File chữ trên 50 MB được bỏ qua và trang đồng bộ nêu tên (đổi trần bằng `JAVIS_SYNC_TEXT_MAX_MB`, tối đa 95 MB). Bản sao lưu đang kẹt vì GitHub từ chối file trên 100 MB sẽ tự gỡ (#2513).
+- **Bot Zalo gửi đủ một câu trả lời nhiều tin theo mẫu đã duyệt**, tới 8 tin (#2291).
+- **Báo cáo gửi qua Telegram có định dạng như trong chat và đủ nội dung**, chia tối đa 8 tin thay vì cắt ở 3.900 ký tự. Bảng thành từng dòng, link nội bộ thành chữ (#2470).
+- **Trợ lý không còn bị đánh dấu "mất" khi file vẫn còn.** Javis Core luôn có mặt, trợ lý thừa kế từ brain chính và tên file có dấu trên macOS được nhận đúng (#2500).
+- **Trên điện thoại, vuốt Back trong trang Chatbot quay về danh sách** thay vì thoát app (#2445).
+- **Theo dõi việc nền bỏ qua tiến trình fsmonitor của git**, và câu báo theo ngôn ngữ màn hình (#2446).
+- **Bộ lọc trả lời trong nhóm biết tin đến từ nhóm nào** (#2287).
+- **Bản Docker cập nhật không thành thì trang Cập nhật nói rõ.** Nêu hai số bản và các lệnh cần chạy, thay vì chờ 10 phút rồi chỉ tới update.log (#2514).
+
+## [0.750.0] - 2026-12-17
+### Thêm mới
+- Chủ có thể cho từng tài khoản dùng công cụ riêng của Grok Build hoặc Antigravity, qua nhà cấp quyền (câu hỏi `kind: "engine"`). Không được cấp thì hai bộ não này vẫn trả lời như trước.
+- Grok được cấp chỉ đọc file bằng công cụ của nó, ghi file đi qua công cụ của Javis theo quyền của người đó. Công cụ web riêng của Grok bị tắt, tìm web đi qua công cụ của Javis. Bước nào lạ là lượt dừng.
+- Antigravity được cấp chạy công cụ riêng trong một thư mục nháp trống. Ra ngoài thư mục đó hay chạy lệnh máy vẫn luôn bị từ chối.
+- Câu cảnh báo và nhãn cho từng bộ não, để màn quản lý thành viên dùng lại.
+### Bảo mật
+- Quyền được hỏi lại trong lúc lượt chạy, mỗi khi engine báo việc mới. Bị rút là lượt dừng và bỏ phần chữ.
+- Mỗi lần cấp hoặc rút đều ghi vào nhật ký bảo mật.
+
+## [0.749.2] - 2026-12-17
+### Bảo mật
+- **Tài khoản được cấp một bộ não con không còn thấy gì của bộ não chính, trừ khi được cấp cả bộ não chính.** Trước đây lượt chat của tài khoản đó vẫn nạp được skill của bộ não chính, tìm thấy chúng, và đọc được danh sách trợ lý, skill, quy trình của bộ não chính trong file chỉ mục của bộ não con. Nay skill, trợ lý, quy trình, trí nhớ chung và wiki của bộ não chính chỉ đến tay người được mở bộ não chính. Được cấp thì đọc được (chỉ đọc), bị thu lại thì dừng ngay ở lượt gọi kế tiếp.
+- **Lượt chat của tài khoản chỉ dùng đúng bộ não của cuộc chat.** Khi Claude Code hay Antigravity gọi hub cho tài khoản đó, hub không còn nhận một bộ não khác ghi trong lời gọi, và không còn lấy bộ não chủ máy mở gần nhất khi lời gọi không ghi bộ não nào. Quyền mở bộ não được hỏi lại ở mỗi lời gọi.
+- File chỉ mục `Javis/index.md` của bộ não con nay chỉ liệt kê đồ của chính nó, kèm một dòng chỉ sang chỉ mục của bộ não chính.
+### Cải thiện
+- Thêm bộ test nghiệm thu cách ly: một tài khoản thử đi qua mọi cửa (bộ công cụ của mọi bộ não AI, hub, lời nhắc hệ thống, khung chat, Telegram, Zalo, mọi đường web của chủ, trang plugin, việc chạy nền) và không lấy được gì ngoài bộ não được cấp.
+- Danh sách skill tìm kiếm của bộ não con nay làm mới khi bộ não chính thêm hay sửa skill.
+
+## [0.749.1] - 2026-12-17
+### Cải thiện
+- **Chat bằng Claude Code báo rõ khi lượt đó thiếu công cụ Javis.** Nếu Claude không nối được cổng công cụ (hub) hay công cụ plugin như Zalo, khung chat hiện một dòng nói đúng phần nào hỏng, thay vì để trợ lý chỉ nói "không có công cụ". Log máy chủ ghi một dòng `[claude mcp]` làm bằng chứng, và lượt sau mở tiến trình Claude mới.
+
+## [0.749.0] - 2026-12-16
+### Thêm mới
+- **Bộ não con.** Khi tạo bộ não mới, chọn "Đặt ở đâu": bộ não chính, hoặc bộ não con nằm trong một bộ não chính. Bộ não con đọc được mọi thứ của bộ não chính và dùng chung trợ lý, skill, quy trình; ghi chú và trí nhớ riêng thì nằm trong nó.
+- **Ô chọn bộ não xếp bộ não con dưới bộ não chính.** Mỗi nhóm gọn thành một dòng "N bộ não con", chỉ nhóm đang dùng mở sẵn, và có nút "Thêm bộ não con" ngay trong nhóm. Nút (i) cạnh tiêu đề giải thích bộ não con là gì. Nút trên cùng ghi "Bộ não chính › Bộ não con".
+### Cải thiện
+- Tên bộ não dài giờ xuống dòng thay vì bị cắt.
+- Ô chọn bộ não chỉ hỏi số Node cho các dòng đang hiện, nên nhiều bộ não con trong nhóm đóng không làm chậm lúc mở.
+
+## [0.748.4] - 2026-12-16
+### Cải thiện
+- Bộ não con thấy và dùng được agent, skill, quy trình của Bộ não chính. Cái cùng tên trong Bộ não con được ưu tiên. Sửa một cái kế thừa thì Javis tạo bản riêng trong Bộ não con rồi sửa trên bản đó, Bộ não chính không bị đụng tới.
+
+## [0.748.3] - 2026-12-16
+### Cải thiện
+- Chuẩn bị cho bộ não con: một Brain có thể ghi tên bộ não chính của nó. Khi trả lời trong bộ não con, Javis biết bộ não chính ở đâu, nạp trí nhớ chung của bộ não chính (chỉ đọc) và đọc được ghi chú của bộ não chính, còn mọi thứ ghi ra vẫn nằm trong bộ não con. Bộ não con không đặt làm mặc định được, và bộ não chính còn bộ não con thì chưa xoá được. Giao diện tạo bộ não con sẽ có ở bản sau.
+
+## [0.748.2] - 2026-12-16
+### Sửa lỗi
+- Mười một file test viết kiểu pytest trước nay không chạy bài nào trong CI mà vẫn báo xanh. Giờ mỗi file tự gọi pytest khi chạy, và một bài kiểm mới báo đỏ nếu file test nào thiếu đoạn này.
+### Cải thiện
+- Dựng lại chỉ mục trí nhớ khi một ghi nhớ đổi nhanh hơn khoảng ba lần với bộ não có vài nghìn ghi nhớ.
+
+## [0.748.1] - 2026-12-16
+### Bảo mật
+- **Lượt Antigravity của chatbot và của tài khoản khác chủ không còn đọc ghi được thư mục tạm chung của máy.** Đo trên máy thật cho thấy Antigravity tự xin quyền trước mọi việc ngoài thư mục làm việc của nó, trừ thư mục tạm của hệ thống. Giờ mỗi lượt có thư mục tạm riêng nằm trong thư mục trống của chính lượt đó, nên agy không chạm được gì bên ngoài mà không bị Javis từ chối.
+- **Bộ test cách ly bot Antigravity giờ chạy thật trên CI.** Trước đây file test thiếu đoạn chạy nên CI báo xanh mà không kiểm gì.
+
+## [0.748.0] - 2026-12-16
+### Thêm mới
+- **Tài khoản khác chủ nhắn Javis qua Telegram, Zalo bằng đúng quyền của mình.** Mỗi tài khoản có một công tắc cho từng kênh. Bật rồi thì người đó lấy mã 6 số, gửi cho bot của chủ từ chat riêng, và từ đó tin nhắn chạy y như khi họ chat trên web: cùng brain, cùng quyền, cùng bộ não. Chỉ nhận tin chữ, không có lệnh của chủ, gửi /unlink để bỏ gắn.
+### Bảo mật
+- **Chỉ chủ máy đặt được chatbot ở mức toàn quyền**, kể cả ngoại lệ cho từng cuộc chat.
+- **Bot Telegram, Zalo của chủ chỉ chạy lượt của chủ cho chat trong danh sách cho phép**, kể cả tin đã xếp hàng chờ. Người lạ nhắn lệnh cho bot Zalo của chủ (đổi bộ não, đổi brain...) giờ nhận mã ghép nối thay vì lệnh được chạy.
+
+## [0.747.2] - 2026-12-16
+### Sửa lỗi
+- **Đổi brain mặc định không còn làm mất thư mục project.** Trước đây menu project của brain vừa đặt làm mặc định trống trơn, còn project của brain cũ lại chạy sang. Nay mỗi project nằm đúng brain của nó, project cũ tự về đúng chỗ khi khởi động lại.
+
+## [0.747.1] - 2026-12-16
+### Sửa lỗi
+- **Dùng API key cũng xem được ảnh dán vào khung chat.** Trước đây với OpenRouter, Gemini API, Anthropic API và các engine API khác, ảnh kéo thả hay dán vào chat không tới được model, Javis bảo chép chữ trong ảnh ra. Giờ ảnh đi thẳng vào lượt chat và chính model đang chạy nhìn ảnh. Model nào không nhận ảnh thì Javis gửi lại không kèm ảnh và nói rõ model đó không xem được ảnh.
+- **Thẻ Claude Code trên Windows báo khi chưa có token dài hạn.** Máy chạy bằng phiên đăng nhập claude.ai mà chưa dán token 1 năm giờ hiện dòng vàng "Chưa có token dự phòng" cạnh nút Dán token, thay vì chỉ có mỗi nút.
+
+## [0.747.0] - 2026-12-16
+### Thêm mới
+- **Gỡ nhiều Fanpage một lượt.** Cửa sổ Fanpage đã kết nối có ô tích ở mỗi Trang, ô "Chọn tất cả" và nút "Gỡ đã chọn". Chọn tất cả chỉ tích các Trang đang hiện theo ô tìm, nên tìm một App ID rồi chọn tất cả là gỡ đúng các Trang của App đó. Cuối cùng báo bao nhiêu Trang đã gỡ, bot nào đã tắt và Trang nào lỗi.
+- **Nút Nối Instagram trên từng Trang** chưa gắn Instagram: mở sẵn form kết nối với App của Trang và lựa chọn Messenger + Instagram.
+### Cải thiện
+- **Form kết nối Meta gọn lại.** Chọn "Nối những gì" bằng hai thẻ: Messenger (mọi app dùng được, chọn sẵn) hoặc Messenger + Instagram, rồi một nút Đăng nhập Facebook. App Meta mới chưa có quyền Instagram không còn bị Facebook báo "Invalid Scopes" ngay lần đăng nhập đầu. Bỏ nút Huỷ (đã có dấu X), "Dán token" thành dòng chữ nhỏ.
+- **Đăng nhập lại không đổi chế độ bình luận** của Trang đã nối: ô Bình luận Fanpage trong form chỉ áp cho Trang mới, nên chuyển Trang sang App khác hay thêm Instagram không làm mất lựa chọn trên từng thẻ.
+
+## [0.746.0] - 2026-12-15
+### Thêm mới
+- Trước khi cập nhật, Javis kiểm mọi gói và plugin đang cài với bản sắp lên. Gói khai không hợp bản mới, hay plugin viết cho số plugin API mà bản mới đã bỏ, thì Javis báo tên từng cái và hỏi: vẫn cập nhật hay chờ gói có bản mới. Không có gì vướng thì cập nhật như cũ.
+- Plugin API giờ có dải số được hỗ trợ (`OLDEST` đến `VERSION`), để bản lõi sau bỏ được một số cũ mà plugin cũ biết trước.
+
+## [0.745.0] - 2026-12-15
+### Thêm mới
+- Mỗi lần gọi AI ghi vào sổ mức dùng giờ kèm người dùng (chủ máy hay tài khoản nào), Brain, cuộc trò chuyện và kênh. Việc nền (nhắc hẹn, loop, workflow từ webhook), lượt trên kênh ngoài, chatbot, nhóm và pulse ghi Brain nó chạy. Đây là nền để sau này chia mức dùng theo người và theo Brain.
+### Sửa lỗi
+- Chat của chủ máy trên Grok Build và Antigravity trước đây không ghi mức dùng nào, nên trang mức dùng thiếu hẳn hai bộ não này. Giờ mỗi lượt đều được ghi.
+- Grok Build báo số token của một lượt hai lần (một dòng `usage`, rồi lặp lại ở `end`), nên lượt Grok trên kênh ngoài và chat của tài khoản bị đếm gấp đôi. Giờ mỗi lượt chỉ tính một lần.
+
+## [0.744.0] - 2026-12-15
+### Thêm mới
+- Mỗi tài khoản (không phải chủ máy) lưu được lựa chọn riêng: thứ tự menu, giọng nói, Brain mặc định, bộ não chính. Đọc và đổi qua `GET /me/prefs`, `POST /me/prefs`. Lựa chọn của chủ máy vẫn ở trang Cài đặt và Models như cũ.
+- Chat mới của tài khoản mở trên Brain mặc định của người đó, và chạy bằng bộ não người đó chọn. Tin thoại trong lượt của tài khoản đọc bằng giọng người đó chọn.
+### Bảo mật
+- Brain và bộ não lưu riêng chỉ là mong muốn, được kiểm lại mỗi lượt: chỉ Brain tài khoản được mở, chỉ bộ não đã kết nối trên máy và được chủ máy cấp (lượt chạy tốn khoá hay gói của chủ). Bị rút quyền, mất khoá hay bộ não bị đăng xuất thì tự về lựa chọn của máy. Xoá tài khoản thì xoá luôn lựa chọn riêng.
+- Tệp lựa chọn riêng bị hỏng thì không bị ghi đè, để không mất lựa chọn của người khác.
+
+## [0.743.1] - 2026-12-15
+### Bảo mật
+- Bot Zalo của chủ máy không còn gửi kết quả việc nền tới một chat ngoài danh sách được phép khi danh sách trống, giống bot Telegram.
+### Sửa lỗi
+- Một người lạ cứ nhắn bot Telegram (kể cả sau khi chủ bấm Bỏ qua) chỉ làm chuông kêu một lần mỗi ngày, thay vì mỗi lần một mã mới.
+- Tài liệu bot Zalo không còn nói bot Telegram để trống danh sách là ai cũng dùng được.
+
+## [0.743.0] - 2026-12-15
+### Bảo mật
+- Bot Telegram của chủ máy giờ chỉ trả lời những chat có trong ô Chat ID được phép. Để trống nghĩa là chưa ai dùng được. Trước đây để trống thì ai tìm ra bot cũng dùng được Javis với đủ quyền như chủ máy (chạy lệnh, đọc ghi file, gọi MCP).
+- Javis cũng không còn gửi tin nền tới một chat Telegram nằm ngoài danh sách khi danh sách trống.
+### Cải thiện
+- Không cần tra Chat ID nữa: người lạ nhắn bot nhận một mã ghép nối, hiện trên tab Telegram ở trang Kênh kèm tên và mã, chủ bấm Cho phép hoặc Bỏ qua. Chuông báo khi có người mới chờ. Máy đang để trống danh sách nhận một thông báo chỉ cách chuyển sang.
+
+## [0.742.0] - 2026-12-15
+### Bảo mật
+- **File gửi vào khung chat giờ tách riêng theo từng người.** Mỗi tài khoản ngoài chủ máy có một ngăn riêng trong
+- **File tải lên của tài khoản khác có giới hạn.** Mỗi file tối đa 25MB, mỗi người tối đa 200MB trong mấy ngày gần
+### Cải thiện
+- **Tài khoản được cấp quyền có thể gửi file vào khung chat của mình.** Javis đọc được file đó trong cuộc trò
+
+## [0.741.0] - 2026-12-15
+### Bảo mật
+- Tài khoản không phải chủ giờ chỉ được đọc brain được cấp. Ghi là quyền riêng do phần quản lý người dùng cấp (ví dụ cho Admin, hoặc cho brain riêng của từng người), hỏi lại ở mỗi lần ghi nên thu hồi có hiệu lực ngay.
+### Cải thiện
+- Khi brain chỉ được đọc, Javis nói rõ với người đó và đưa nội dung vào câu trả lời thay vì thử ghi file.
+
+## [0.740.0] - 2026-12-15
+### Thêm mới
+- Tài khoản đã đăng nhập mà không phải chủ giờ chat được trên khung chat, trong một làn riêng bị nhốt: không lệnh máy, không đọc ghi file trực tiếp, chỉ công cụ qua trung tâm kết nối theo đúng quyền chủ cấp. Mỗi tài khoản chỉ thấy cuộc trò chuyện và lượt đang chạy của chính mình.
+- Chỉ mở brain nằm trong danh sách và được cấp cho tài khoản đó (kể cả brain mặc định). Bộ não chủ chọn nào cũng chạy được, mỗi cái bị siết trên chính đường của nó; riêng Grok Build chạy không công cụ.
+### Bảo mật
+- Claude Code và Antigravity của lượt tài khoản khác chỉ cầm khoá riêng của lượt, không cầm khoá chung của máy.
+- Tài khoản khác không ghi được vào bộ nhớ, skill, agent, workflow và các file chỉ dẫn như CLAUDE.md, CLAUDE.local.md, AGENTS.md của brain, vì lượt của chủ nạp các file đó như chỉ dẫn. Tự học, nhắc lại chat cũ và công cụ chat cho AI bên ngoài cũng bỏ qua cuộc trò chuyện của tài khoản khác.
+- Lượt của tài khoản khác luôn nhận danh sách công cụ kiểu chatbot ở hub, dù nơi gọi truyền gì: không terminal, không ghi vào thư mục chứa mã chạy (plugins, vòng lặp, .git, .claude).
+- Lỗi của bộ não chính không hiện cho tài khoản khác, vì có thể nêu khoá hay gói của chủ.
+### Cải thiện
+- Junction Windows trên Python 3.10, 3.11 được nhận là brain liên kết (trước đây bị chặn nhầm).
+
+## [0.739.0] - 2026-12-15
+### Cải thiện
+- **Quyết việc "chưa đạt" ngay trong khung chat.** Thẻ trong khung chat giờ có đủ như bên tab Công việc: phần đã làm, các chỗ chưa đạt kèm ô tích, hai nút "Dùng kết quả" và "Làm lại", thêm lời dặn nếu cần.
+- **Bấm là xong ngay.** Nút trong thẻ chạy thẳng, không gửi tin cho AI đọc lại nên nhanh hơn, không tốn lượt chạy model và không bị hiểu sai.
+- **Khung chat và tab Công việc luôn khớp nhau.** Quyết ở đâu thì nơi kia tự cập nhật, thẻ trong chat đổi thành dòng "Đã dùng kết quả" hoặc "Đã gửi đi làm lại".
+- **Không bỏ sót việc ở cuộc trò chuyện khác.** Việc không giao từ khung chat nào sẽ báo về Javis Core; khung chat bạn đang mở hiện thêm một dòng nhắc kèm nút "Mở" để tới thẳng đó.
+
+## [0.738.0] - 2026-12-15
+### Thêm mới
+- **Tab Ổ lưu trữ có thẻ "Cái gì đang chiếm ổ".** Một thanh màu và danh sách từ lớn tới nhỏ: Docker, bản sao lưu, thùng rác, cache, log, Brain, dữ liệu Javis, hệ thống. Mỗi dòng ghi rõ Dọn an toàn, Hỏi trước hay Giữ nguyên, khớp với điều nút Nhờ AI dọn được phép làm.
+### Cải thiện
+- **Ổ sắp đầy thì có băng cảnh báo rõ ràng** ở đầu trang: còn bao nhiêu, dọn an toàn được khoảng bao nhiêu, kèm nút Nhờ AI dọn và Xem chi tiết. Thẻ Ổ lưu trữ đổi sang màu cảnh báo.
+- **Câu nhờ AI dọn mang theo số đo từng nhóm**, nên AI biết ngay nên nhìn vào đâu.
+
+## [0.737.0] - 2026-12-15
+### Thêm mới
+- **Kênh cài từ Store giờ đưa được bình luận vào Hộp thư**, giống bình luận Facebook: nằm ở mục Bình luận, có thẻ bài viết ở đầu, mỗi bình luận có nút Trả lời. Gói Pancake hội thoại dùng phần này để đưa bình luận TikTok, Shopee, Lazada... vào Hộp thư.
+### Cải thiện
+- **Cài đặt của tài khoản kênh có thêm ô chọn**, không chỉ ô nhập số, để gói kênh cho chọn chế độ (ví dụ cách xử lý bình luận).
+
+## [0.736.0] - 2026-12-15
+### Thêm mới
+- **Javis tự dọn nhật ký phiên Codex cũ.** Mỗi ngày một lần, nhật ký không được ghi thêm quá 7 ngày bị xoá, và tổng nhật ký của mỗi tài khoản ChatGPT giữ dưới 3 GB (quá thì xoá cái cũ nhất trước). Thư mục Codex không còn phình lên hàng chục GB.
+- **Chat cũ vẫn dùng tiếp được.** Chat đang dùng luôn ghi tiếp vào nhật ký của nó nên không bị xoá; chat bỏ lâu thì lượt sau Javis tự nạp lại từ lịch sử của mình. Thống kê token được cập nhật trước mỗi lần dọn nên không mất số liệu.
+- Đổi bằng `JAVIS_CODEX_LOG_DAYS` và `JAVIS_CODEX_LOG_MAX_GB`, tắt bằng `JAVIS_CODEX_LOG_CLEANUP=0`.
+
+## [0.735.0] - 2026-12-15
+### Cải thiện
+- **Thẻ "máy kiểm chưa đạt" gọn và dễ đọc hơn.** Dòng đầu nói luôn "Xong, còn 3 chỗ chưa đạt", phần đã làm lên trước, mỗi chỗ chưa đạt là một dòng ngắn bằng lời thường, mã bài và giờ phút gập vào "Xem chi tiết". Thẻ đổi sang màu cam, màu đỏ để dành cho lỗi thật.
+- **Tích chỗ cần làm lại, khỏi gõ chữ.** Bấm "Dùng kết quả" là xong, hoặc tích vài chỗ rồi bấm "Làm lại 2 chỗ" để chỉ sửa đúng những chỗ đó.
+- **Lỗi nhỏ không còn chặn việc.** Lệch vài phút hay câu chữ chưa khéo thì việc tự xong, lỗi nhỏ ghi kèm trong kết quả, không hiện thẻ đỏ bắt bạn chọn.
+- **Tin báo việc chưa đạt ngắn lại và có nút.** Trên Telegram và khung chat chỉ còn kết quả, các chỗ chưa đạt và hai nút "Dùng kết quả", "Làm lại".
+
+## [0.734.0] - 2026-12-15
+### Thêm mới
+- **Máy chỉ giữ bản sao code của chat đang làm.** Một chat bắt đầu lượt mới là các chat Dev khác đã nghỉ quá 30 phút trả lại thư mục làm việc. PR merge xong hay lưu trữ chat thì thư mục của chat đó được gỡ ngay. VPS nhỏ không còn bị đầy ổ vì worktree cũ.
+- **Không mất việc nào.** Chỉ gỡ khi không còn sửa dở và mọi commit đã lên GitHub; chat đang chạy, đang chờ CI hay còn PR mở thì giữ nguyên. Nhắn lại chat đó là Javis dựng lại thư mục trên đúng nhánh nó đang dùng.
+- Đổi 30 phút bằng `JAVIS_WORKTREE_KEEP_MINUTES` (0 là chỉ giữ chat đang chạy), tắt hẳn bằng `JAVIS_WORKTREE_CLEANUP=0`.
+
+## [0.733.0] - 2026-12-15
+### Cải thiện
+- **Sức khoẻ hệ thống giờ là một tab của trang Tài nguyên máy**, cạnh Cảnh báo, thay cho nút nằm ở trang Cập nhật. Lỗi việc nền và lỗi giao diện hiện thành hai thẻ gọn, đọc dễ hơn trên điện thoại.
+### Thêm mới
+- **Nút "Nhờ AI dọn" ở thẻ Ổ lưu trữ và trong khung Dọn dẹp.** Bấm là sang khung chat với câu nhờ AI đã điền sẵn kèm số liệu ổ đĩa: AI tìm thứ chiếm chỗ, tự dọn phần an toàn và hỏi trước khi xoá phần còn lại. Câu chỉ điền, chưa gửi.
+
 ## [0.732.2] - 2026-12-14
 ### Bảo mật
 - **Tài khoản không phải chủ chỉ dùng được brain nằm trong thư mục brains.** Hỏi một thư mục khác trên máy thì lượt chat của họ về brain mặc định, còn trung tâm kết nối không trao brain nào, kể cả khi đường dẫn được gửi qua header. Lần bị chặn được ghi vào sổ thư mục ngoài danh sách.
