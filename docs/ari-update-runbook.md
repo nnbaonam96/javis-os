@@ -35,10 +35,11 @@ Test/build đỏ thì không xuất image; VPS giữ bản đang chạy.
   Test chung nằm ở `test_agy_ma_luot.py` mục 4b (chỉ chạy trên Linux). Gộp xanh chưa đủ: tường còn chặn việc nền đọc hoặc ghi bộ
   não khác, đọc `chatbot-logs` và `customer_conversations.sqlite3`. Nút "cho đọc chung" chỉ mở quyền đọc bộ não, không mở ghi, không
   mở hai kho đó. Giữ khóa mặc định của bản gốc. Trước khi push, sao lưu lịch và thử từng lịch với khóa bật.
-  Lịch 06:30 cần chạy trong CMA Public, gồm cả bước kiểm rò rỉ. Lịch thứ Sáu 16:00 cần tách phần ghi Public.
-  Kiểm cả skill và script gọi gián tiếp. inbox_find chỉ trả tối đa 100 tin gần nhất mỗi hội thoại, cần kiểm đủ kỳ.
-  Nếu thiếu nhật ký hoặc quyền đọc, báo thiếu nguồn và dừng phần phụ thuộc. Không tính dữ liệu thiếu thành 0.
-  Chỉ push khi các lịch đã đạt hoặc chủ shop đã duyệt tạm dừng các lịch bị chặn.
+  Phương án đã duyệt 24/12/2026: tạm dừng 6 lịch cần nguồn bị khoá (đồng bộ thẻ 06:30, Ri báo chủ, canh tin Ari Pay,
+  Hộp thư Meta ngày và tuần, rà bot thứ Sáu); COO rà hội thoại, CSO tuần và tháng chạy tiếp, bỏ nguồn bị khoá và ghi "thiếu nguồn",
+  không tính thành 0. Không chuyển lịch 06:30 sang CMA Public. Bật lại khi bot khách đã chuyển về CMA hoặc có công cụ chính chủ.
+  Mọi tệp `*.db`, `*.sqlite3` nằm ngay trong kho state đều bị khoá, gồm cả `webhook_events.sqlite3`. inbox_find không thấy
+  tài khoản gắn với bộ não khác. Cách thử: container `--network none`, volume overlay trên dữ liệu thật, chạy script khi khoá tắt rồi bật.
 - Không sửa chú thích của bản gốc: chú thích cũng gây xung đột. Giải thích của Ari viết cạnh hàm Ari.
 - Khi đặt móc mới: tránh danh sách gán `cfg["_..."]` và dòng `def classify`; chèn giữa hai dòng cũ lâu không đổi.
 - Issue đỏ nêu tên file xung đột và chỉ nhắc lại khi danh sách file đổi.
