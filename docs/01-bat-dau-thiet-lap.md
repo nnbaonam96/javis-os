@@ -27,7 +27,7 @@ Sau khi thiết lập xong, các mục liên quan nằm trên rail điều hư�
 |---|---|---|
 | Kết nối | **Models** | Đổi model chính, đăng nhập/ngắt các nhà cung cấp (xem [Models & engine](10-models-va-engine.md)) |
 | Hệ thống | **Cài đặt** | Năm tab: Chung, Giọng nói, Linh vật, Mức dùng, Cập nhật |
-| Hệ thống | **Link chia sẻ** | Xem, sao chép và thu hồi liên kết công khai |
+| Làm việc | **Chia sẻ** | Mọi thứ đã chia cho người khác: link công khai, và thứ plugin chia cho team hay một người. Thu hồi ngay trên từng dòng |
 | Hệ thống | **Tài khoản** | Đổi mật khẩu, đăng xuất, tắt đăng nhập (xem [Bảo mật & tài khoản](14-bao-mat-tai-khoan.md)) |
 
 ## Cách dùng (từng bước)
@@ -40,7 +40,7 @@ Chọn ngôn ngữ giao diện, múi giờ, cách xưng hô và tên trợ lý. 
 
 Trên máy chạy Javis, mở `http://localhost:7777` để xác nhận tự động. Nếu đã đặt `JAVIS_ADMIN_PASSWORD`, hãy đăng nhập bằng tài khoản có sẵn.
 
-Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Muốn bắt buộc mã như trước: đặt `JAVIS_REQUIRE_SETUP_CODE=1`. Khi đó Javis in mã vào nhật ký (Logs) ở dòng `JAVIS ACTIVATION CODE` mỗi lần khởi động (dùng được 24 giờ), hoặc chạy `docker compose exec javis python server/admin_setup.py` để lấy mã 15 phút.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Người đó đã có toàn quyền trên Javis, nên máy mới cài, chưa có dữ liệu gì thì chắc nhất là xoá cả dữ liệu (volume) rồi cài lại; máy đã có dữ liệu thì xem lại danh sách tài khoản, kết nối, plugin và việc hẹn giờ. Muốn bắt buộc mã như trước: đặt `JAVIS_REQUIRE_SETUP_CODE=1`. Khi đó Javis in mã vào nhật ký (Logs) ở dòng `JAVIS ACTIVATION CODE` mỗi lần khởi động (dùng được 24 giờ), hoặc chạy `docker compose exec javis python server/admin_setup.py` để lấy mã 15 phút.
 
 Chọn tên đăng nhập, nhập mật khẩu ít nhất 8 ký tự rồi nhập lại. Bạn cũng có thể chọn **Tạo mật khẩu mạnh** và lưu mật khẩu vào trình quản lý mật khẩu trước khi bấm **Tiếp tục**.
 
@@ -86,7 +86,7 @@ Chi tiết đầy đủ về từng nhà cung cấp và model xem [Models & engi
 
 ## Trang Cài đặt: năm tab
 
-Mở **Cài đặt** (nhóm **Hệ thống** trên rail). Trang có năm tab: **Chung**, **Giọng nói**, **Linh vật**, **Mức dùng**, **Cập nhật**. Link chia sẻ và Tài khoản là hai mục riêng trên menu Hệ thống. Trên điện thoại, vuốt ngang hàng tab để xem các tab phía sau.
+Mở **Cài đặt** (nhóm **Hệ thống** trên rail). Trang có năm tab: **Chung**, **Giọng nói**, **Linh vật**, **Mức dùng**, **Cập nhật**. Tài khoản là mục riêng trên menu Hệ thống, Chia sẻ nằm trong nhóm Làm việc. Trên điện thoại, vuốt ngang hàng tab để xem các tab phía sau.
 
 ### Tab Chung: Hệ thống
 
@@ -210,7 +210,7 @@ Bên dưới khung cập nhật là nhật ký phiên bản: từng bản có g�
 
 ## Server công khai: tạo admin sớm và bật 2FA
 
-Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ.
+Từ bản này, lần cài đầu không cần mã kích hoạt: ai mở link Javis trước khi có tài khoản sẽ tạo được tài khoản chủ, nên hãy mở link và tạo tài khoản ngay sau khi cài (hoặc đặt sẵn `JAVIS_ADMIN_PASSWORD`). Lỡ người lạ tạo trước: điền `JAVIS_ADMIN_PASSWORD` và `JAVIS_RESET_2FA=1` trong cấu hình deploy (Hostinger: ô Environment) rồi Redeploy, Javis đặt lại tài khoản theo mật khẩu của bạn và đăng xuất mọi phiên. Khởi động lại thôi thì chưa đủ. Người đó đã có toàn quyền trên Javis, nên máy mới cài, chưa có dữ liệu gì thì chắc nhất là xoá cả dữ liệu (volume) rồi cài lại; máy đã có dữ liệu thì xem lại danh sách tài khoản, kết nối, plugin và việc hẹn giờ.
 
 - **Cách khuyến nghị:** khi deploy, đặt sẵn hai biến môi trường `JAVIS_ADMIN_USER` và `JAVIS_ADMIN_PASSWORD` (`install.sh` đã hỏi sẵn hai giá trị này). Javis tự tạo tài khoản admin lúc khởi động, mở app ra là màn đăng nhập luôn, không có khoảng trống nào. Chi tiết biến môi trường xem [Cấu hình .env](16-cau-hinh-env.md).
 - Không đặt sẵn thì mở link và tạo tài khoản ngay sau khi cài. Muốn bắt buộc mã như trước: đặt `JAVIS_REQUIRE_SETUP_CODE=1`. Khi đó Javis in mã vào nhật ký (Logs) ở dòng `JAVIS ACTIVATION CODE` mỗi lần khởi động (dùng được 24 giờ), hoặc chạy `docker compose exec javis python server/admin_setup.py` để lấy mã 15 phút.

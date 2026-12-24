@@ -447,7 +447,8 @@ def _args(cli, turn_key: Optional[str]) -> List[str]:
         for c in cc.codex_http_config():
             args += ["-c", c]
     args.append("app-server")
-    return args
+    import brain_wall                # in the argv, so the fingerprint and a prewarm carry it too
+    return brain_wall.command(args, cli.cwd, own_sandbox=bool(cli.sandbox))
 
 
 def _turn_key(cli, lane) -> Optional[str]:
@@ -467,11 +468,14 @@ def _spawn(args: List[str], cwd: str, acct_home, tag: str = ""):
     env = cc.codex_env(acct_home)
     if tag:
         env = cc._mark_env(env, tag)    # what its commands leave running is adopted (tien_trinh_nen.ENV_MARK)
-    return subprocess.Popen(
-        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, text=True,
+    import codex_rebuild
+    proc = codex_rebuild.launch(
+        subprocess.Popen, args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, text=True,
         encoding="utf-8", errors="replace", bufsize=1,
         creationflags=(subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0),
         start_new_session=(os.name != "nt"), env=env)
+    cc._yield_cpu(proc)
+    return proc
 
 
 async def run(cli, prompt: str) -> AsyncIterator[dict]:

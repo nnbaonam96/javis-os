@@ -268,6 +268,46 @@ def _nang_cap(db: sqlite3.Connection) -> None:
                " WHERE last_message_at IS NOT NULL")
     _live_schema(db)
     _count_schema(db)
+    _upgrade_zalo_deletions(db)
+
+
+def _upgrade_zalo_deletions(db: sqlite3.Connection) -> None:
+    """Replace the CLI's old deletion placeholders before any inbox read, including search and previews."""
+    mark = "zalo_deletion_notices_v1"
+    if db.execute("SELECT 1 FROM sync_state WHERE key=?", (mark,)).fetchone():
+        return
+    import zalo_deletions
+    rows = db.execute(
+        "SELECT m.* FROM channel_accounts a JOIN conversations c ON c.channel_account_id=a.id"
+        " JOIN messages m ON m.conversation_id=c.id WHERE a.channel='zalo_personal'"
+        " AND m.message_type='other' AND ltrim(m.text) LIKE '[chat.%'").fetchall()
+    for row in rows:
+        meta = _loads(row["metadata_json"], {})
+        msg = {"type": "other", "text": row["text"],
+               "cliMsgId": meta.get("cliMsgId") if isinstance(meta, dict) else None}
+        event = zalo_deletions.kind(msg)
+        if not event:
+            continue
+        notice = zalo_deletions.notice(msg, event, row["external_message_id"], row["created_at"])
+        if isinstance(meta, dict):
+            for flag in ("lich_su", "recovered"):
+                if meta.get(flag) is True:
+                    notice["metadata"][flag] = True
+        cid = row["conversation_id"]
+        mid = notice["external_message_id"]
+        # A pre-upgrade store can already contain a replay with no event id.
+        if mid != row["external_message_id"] and db.execute(
+                "SELECT 1 FROM messages WHERE conversation_id=? AND external_message_id=?", (cid, mid)).fetchone():
+            mid = row["external_message_id"]
+        db.execute("UPDATE messages SET sender_type='system', sender_id='', sender_name='', message_type='text',"
+                   " text=?, metadata_json=?, external_message_id=? WHERE id=?",
+                   (notice["text"], _json(notice["metadata"]), mid, row["id"]))
+        # Match the actual stored preview, never rewrite a later ordinary message.
+        preview = row["text"].strip().replace("\n", " ")[:200]
+        db.execute("UPDATE conversations SET last_message=?, last_sender_type='system'"
+                   " WHERE id=? AND last_message_at=? AND last_message=?",
+                   (notice["text"], cid, row["created_at"], preview))
+    db.execute("INSERT OR IGNORE INTO sync_state(key, value, updated_at) VALUES(?, '1', ?)", (mark, _now()))
 
 
 # ============================================================
@@ -847,6 +887,7 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                 # `zalo_personal_channel.catch_up`) may be older than the last one stored: it must not become the
                 # "last message" of the conversation. Live messages keep the old rule (the last written is the last).
                 newest = "(? = 0 OR last_message_at IS NULL OR ? >= last_message_at)"
+                last_sender = "ai" if is_tool_message(e) else e["sender_type"]
                 db.execute(
                     "UPDATE conversations SET"
                     f" last_message=CASE WHEN {newest} THEN ? ELSE last_message END,"
@@ -858,7 +899,7 @@ def ghi_su_kien(ev: dict, dem_chua_doc: bool = True, late: bool = False, seq: Op
                     " email=CASE WHEN ?!='' THEN ? ELSE email END,"
                     " hidden=CASE WHEN ?=1 THEN 0 ELSE hidden END"
                     " WHERE id=?",
-                    (lt, ts, tom, lt, ts, e["sender_type"], lt, ts, ts, them_chua_doc, now, phone, phone, email, email,
+                    (lt, ts, tom, lt, ts, last_sender, lt, ts, ts, them_chua_doc, now, phone, phone, email, email,
                      email, email, unhide, conv_id))
                 # 6. NHÓM chỉ giữ GIU_TIN_NHOM tin gần nhất (cùng giao dịch: không có lúc nào kho chứa thừa). `message_count` vẫn là số tin
                 # từng nhận, không giảm theo.
@@ -1621,7 +1662,7 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
               hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None,
               since: float = 0, until: float = 0, last_by: str = "", pinned: bool = False,
               _light: bool = False, exclude_account_ids=None, kind: str = "", has_phone: bool = False,
-              network: str = "", _maybe_you=None) -> List[dict]:
+              network: str = "", _maybe_you=None, q_text_only: bool = False) -> List[dict]:
     """Danh sách hội thoại, ĐÃ GHIM rồi tới MỚI NHẤT TRƯỚC, kèm tên khách và kênh.
 
     `q` tìm theo tên khách, tiêu đề, id chat, tin cuối (LIKE, không phân biệt hoa thường).
@@ -1644,12 +1685,15 @@ def danh_sach(channel: str = "", bot_id: str = "", account_id: str = "", q: str 
     The quick row (2026-11-24): `kind` ("message" | "comment", anything else ignored) keeps chats or public comment
     threads (`_comment_sql`); `has_phone` keeps conversations whose customer left a phone number (an email alone does not
     count, unlike `has_contact`).
+
+    `q_text_only` (C6, 2026-12-20): `q` matches the customer's name, the chat title and the last message only, never a
+    phone number or a chat id. The customer inbox of an account that is not the owner searches this way.
     """
     n = max(1, min(int(limit or 50), MAX_STATE_ROWS if _light else MAX_DANH_SACH))
     o = max(0, int(offset or 0))
     where, args = _list_where(channel, bot_id, account_id, q, mode, status, chat_type, hesitant, tag, has_contact,
                               hidden, account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
-                              exclude_account_ids, kind, has_phone, network)
+                              exclude_account_ids, kind, has_phone, network, q_text_only=q_text_only)
     cols = ("c.id, c.bot_id, c.chat_type, c.external_chat_id, c.channel_account_id, c.mode, c.last_sender_type,"
             " c.unread_count, c.last_message, c.metadata_json, c.contact, a.channel AS channel" if _light else
             "c.*, a.channel AS channel, a.display_name AS account_name,"
@@ -1757,9 +1801,9 @@ def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: st
                 status: str = "", chat_type: str = "", hesitant=None, tag: int = 0, has_contact: bool = False,
                 hidden: str = "", account_ids=None, ids=None, tags_any=None, tags_none=None, since: float = 0,
                 until: float = 0, last_by: str = "", pinned: bool = False, exclude_account_ids=None, kind: str = "",
-                has_phone: bool = False, network: str = "") -> tuple:
+                has_phone: bool = False, network: str = "", q_text_only: bool = False) -> tuple:
     """WHERE parts and arguments of `danh_sach` (and `count_list`), over `conversations c`, `channel_accounts a` and
-    `customers k`."""
+    `customers k`. `q_text_only`: see `danh_sach`."""
     where, args = _base_where(account_ids, ids, tags_any, tags_none, since, until, last_by, pinned,
                               exclude_account_ids, network)
     if channel:
@@ -1791,7 +1835,10 @@ def _list_where(channel: str = "", bot_id: str = "", account_id: str = "", q: st
         where.append("c.hidden=0")
     elif hidden == "only":
         where.append("c.hidden=1")
-    if q:
+    if q and q_text_only:
+        like = f"%{str(q).strip()}%"
+        where.append("(k.name LIKE ? OR c.title LIKE ? OR c.last_message LIKE ?)"); args += [like, like, like]
+    elif q:
         like = f"%{str(q).strip()}%"
         dk = ["k.name LIKE ?", "c.title LIKE ?", "c.external_chat_id LIKE ?", "c.last_message LIKE ?"]
         args += [like, like, like, like]
@@ -2370,6 +2417,7 @@ def _pinned_ids(db, conversation_id: int) -> List[int]:
 
 
 def _pin_snap(m: dict) -> dict:
+    m = inbox_message(m)
     md = m.get("metadata") if isinstance(m.get("metadata"), dict) else {}
     return {"sender_type": str(m.get("sender_type") or ""), "sender_name": str(m.get("sender_name") or ""),
             "message_type": str(m.get("message_type") or "text"), "text": str(m.get("text") or "")[:_PIN_TEXT],
@@ -2998,6 +3046,40 @@ def _trung_vi(xs: list) -> Optional[float]:
 # `via` is the owner pressing Send in the inbox (perhaps on a bot draft): a person, so it stays a manual reply. A new
 # machine path that writes `human` rows adds its `via` here.
 JAVIS_SENT_VIA = ("tool",)
+
+
+def sent_via(row: dict) -> str:
+    """Read the origin from an inbox event or a raw history row. A bare tu_javis also marks manual sends."""
+    md = row.get("metadata")
+    if md is None:
+        md = _loads(row.get("metadata_json"), {})
+    if not isinstance(md, dict) or md.get("tu_javis") != 1:
+        return ""
+    return str(md.get("via") or "")
+
+
+def is_tool_message(row: dict) -> bool:
+    return row.get("sender_type") == "human" and sent_via(row) in JAVIS_SENT_VIA
+
+
+def sent_by_account(row: dict) -> str:
+    """The account (not the owner) that sent this message, from its inbox page or its chat turn's `inbox_reply`
+    (`metadata.by_user`, C6), "" otherwise."""
+    md = row.get("metadata")
+    if md is None:
+        md = _loads(row.get("metadata_json"), {})
+    return str(md.get("by_user") or "") if isinstance(md, dict) else ""
+
+
+def inbox_message(row: dict) -> dict:
+    """Keep tool sends distinct from the chat bot's own turns in storage, but attribute them to AI in the inbox. A tool
+    send in the chat turn of an account that is not the owner keeps that person's stored name (C6): a staff member
+    asked for it, and the inbox says who."""
+    if is_tool_message(row) and not sent_by_account(row):
+        return dict(row, sender_type="ai", sender_name="Javis")
+    return row
+
+
 # The sender as the Stats tab counts it: "javis" for such a row, else the stored sender. The LIKE test keeps the JSON
 # functions off every other row (the Stats query can see hundreds of thousands), and `json_valid` keeps an odd stored
 # value from failing the whole query.
@@ -3146,6 +3228,14 @@ def stats_accounts(exclude_account_ids=None) -> List[dict]:
         rows = _conn().execute("SELECT id, channel, display_name FROM channel_accounts ORDER BY display_name, id").fetchall()
     return [{"id": r["id"], "channel": r["channel"], "name": r["display_name"] or r["id"]} for r in rows
             if str(r["id"]) not in gone]
+
+
+def account_ids_with_chats() -> List[str]:
+    """The channel account ids that hold at least one conversation (index ix_conv_acc_last), for the customer inbox of
+    an account (account_inbox.py): a channel account with no chat has nothing to show, so nobody is asked about it."""
+    with _lock:
+        rows = _conn().execute("SELECT DISTINCT channel_account_id FROM conversations").fetchall()
+    return sorted(str(r[0]) for r in rows if r[0])
 
 
 def account_bots() -> Dict[str, str]:

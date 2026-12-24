@@ -264,7 +264,7 @@
       // anhV: the message's own time is the version of the pictures it shows, like the main chat, so a picture the AI
       // overwrote under the same name shows the new one in a newer message instead of the browser's cached copy.
       try {
-        return '<div class="tm-text msg-javis tm-mdwrap"><div class="bubble">' + md(text, brain(), m.ts ? { anhV: String(m.ts) } : undefined) +
+        return '<div class="tm-text msg-javis tm-mdwrap"><div class="bubble">' + md(text, brain(), { chat: true, anhV: m.ts ? String(m.ts) : "" }) +
           "</div></div>";
       }
       catch (e) { /* fall through to plain text */ }
@@ -347,6 +347,14 @@
 
   function avaHtml(name) {
     return '<span class="' + avaClass(name) + '" aria-hidden="true">' + esc(initial(name)) + "</span>";
+  }
+  // A signed-in person's own profile picture (2026-12-20, server/profile_picture.py: `author_avatar` on their messages),
+  // only in the shape the server gives (JavisAccount.avatarUrl); anything else, or none, keeps the coloured initial.
+  function personAvaHtml(name, url) {
+    var A = typeof window !== "undefined" && window.JavisAccount;
+    url = A && A.avatarUrl ? A.avatarUrl(url) : "";
+    if (!url) return avaHtml(name);
+    return '<span class="tm-ava tm-ava-img" aria-hidden="true"><img src="' + esc(url) + '" alt="" loading="lazy"></span>';
   }
 
   // Ảnh trợ lý: ĐÚNG ảnh trợ lý đang dùng (bộ vẽ JavisAvatar của trang Cộng sự, theo slug và `avatar` trong file trợ
@@ -825,7 +833,8 @@
       '<button type="button" class="tm-hact" data-copy="' + id + '" aria-label="' + esc(tw("teams.copy")) + '" title="' +
       esc(tw("teams.copy")) + '">' + ic("copy") + "</button></div>";
     return '<div class="tm-msg tm-msg-agent tm-msg-person' + (hit ? " tm-msg-hit" : "") + '" data-mid="' + id + '">' +
-      avaHtml(who) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts + "</div></div>";
+      personAvaHtml(who, m.author_avatar) + '<div class="tm-col"><div class="tm-bubble">' + head + body + "</div>" + acts +
+      "</div></div>";
   }
 
   // ───────────── việc ─────────────
@@ -1447,7 +1456,7 @@
     if (!d || d === "loading") return '<div class="tm-report"><div class="tm-jb-note">' + esc(tw("teams.jb.loading")) + "</div></div>";
     var md = typeof window !== "undefined" && window.mdToHtml;
     var res = String(d.result || "").trim();
-    var resHtml = res ? (md ? (function () { try { return '<div class="msg-javis tm-mdwrap"><div class="bubble">' + md(res, brain()) + "</div></div>"; }
+    var resHtml = res ? (md ? (function () { try { return '<div class="msg-javis tm-mdwrap"><div class="bubble">' + md(res, brain(), { chat: true }) + "</div></div>"; }
       catch (e) { return esc(res); } })() : esc(res).replace(/\n/g, "<br>")) : '<p class="tm-sub">' + esc(tw("teams.fin_no_result")) + "</p>";
     var ended = d.updated_at || j.updated_at;
     var when = ended ? endedWhen(ended) : "";
@@ -2757,6 +2766,8 @@
     seen[mid] = true;
     try {
       var all = JSON.parse(localStorage.getItem(AT_SEEN_KEY) || "{}") || {};
+      // Signed out since this page loaded (chat-cache.js, "Leaving"): the marks name team chats, so none is stored.
+      if (typeof window !== "undefined" && window.JavisChatCache && window.JavisChatCache.left && window.JavisChatCache.left()) return true;
       all[S.atSeen.team] = Object.keys(seen).map(Number).sort(function (a, b) { return a - b; }).slice(-200);
       localStorage.setItem(AT_SEEN_KEY, JSON.stringify(all));
     } catch (e) {}

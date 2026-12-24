@@ -283,13 +283,11 @@ def _mark_owner_answered(c: dict) -> None:
 
 
 async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: str = "",
-                      take_over: bool = True, reply_to: int = 0) -> dict:
-    """Send `text` into conversation `conv_id` as the owner, on whatever channel it lives (Messenger, Instagram,
-    Telegram, Zalo...), the same path as typing in the inbox. Records it as a `human` message and takes the chat over
-    from its bot. `via` marks who sent it (`"tool"` when an engine called `inbox_reply`). `take_over=False` (the
-    `inbox_reply` tool) leaves the bot running: the owner asked Javis to pass on one message, not to mute the bot for
-    that customer. `reply_to` (a message id of this chat, 2026-11-30): in a comment thread, answer under that comment.
-    Returns a dict with `ok`."""
+                      take_over: bool = True, reply_to: int = 0, by_user: str = "") -> dict:
+    """Send on the conversation's channel. Direct inbox replies take over by default. The agent panel and
+    inbox_reply pass their origin and leave the current mode alone. In a comment thread, reply_to identifies
+    the comment to answer. `by_user` (C6, 2026-12-20): the account that is not the owner sending it, from its inbox
+    page or its chat turn's `inbox_reply`; stored on the message (`metadata.by_user`) so the inbox shows who answered."""
     c = conversations.chi_tiet(int(conv_id or 0))
     if not c:
         return {"ok": False, "code": "not_found",
@@ -303,12 +301,18 @@ async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: 
                                        f"message longer than {conversations.MAX_CHU} characters")}
     kenh = str(c.get("channel") or "")
     target = _comment_of(c, reply_to)
+    if via == "agent_chat":
+        import inbox_agent_chat
+        agent = inbox_agent_chat.agent_of(c)
+        sender_name = agent.get("name") or agent.get("bot_name") or "Bot"
     ok, loi = await _gui_tin(c, txt, tieng_vong=True, reply_comment=target)
     if not ok:
         return {"ok": False, "code": "send_failed", "error": loi or localefmt.chu("không gửi được", "could not send")}
     meta = {"tu_javis": True}
     if via:
         meta["via"] = via
+    if by_user:
+        meta["by_user"] = str(by_user)
     if target:
         meta.update(reply_to_comment=target["id"], reply_to_name=target["name"], reply_to_text=target["text"])
     r = conversations.ghi_su_kien({
@@ -316,14 +320,15 @@ async def owner_reply(conv_id: int, text: str, sender_name: str = "Bạn", via: 
         "bot_id": c.get("bot_id") or "",
         "external_chat_id": c.get("external_chat_id"), "chat_type": c.get("chat_type"),
         "chat_title": c.get("title") if c.get("chat_type") == "group" else "",
-        "sender_type": "human", "sender_name": sender_name, "message_type": "text", "text": txt,
+        "sender_type": "ai" if via == "agent_chat" else "human", "sender_name": sender_name,
+        "message_type": "text", "text": txt,
         "metadata": meta,
     })
     tiep_quan = False
     if take_over and c.get("bot_id") and str(c.get("mode") or "ai") == "ai":
         conversations.dat_che_do(c["id"], "human")
         tiep_quan = True
-    # The owner answered by hand: an A.I. draft still waiting is no longer needed (Chatbot v5).
+    # The customer has an answer, so a pending draft is no longer needed.
     conversations.clear_draft(c["id"])
     return {"ok": True, "message_id": r.get("message_id"), "tiep_quan": tiep_quan,
             "conversation": conversations.chi_tiet(c["id"])}
@@ -414,8 +419,13 @@ async def owner_send_file(conv_id: int, name: str, data: bytes, caption: str = "
     if not ok:
         await run_in_threadpool(dest.unlink, True)
         return {"ok": False, "code": "send_failed", "error": err or localefmt.chu("không gửi được", "could not send")}
+    return _record_sent_file(c, dest, name, len(data), caption, sender_name, via, take_over)
+
+
+def _record_sent_file(c, dest, name, size, caption="", sender_name="Bạn", via="", take_over=True):
+    channel, chat = c["channel"], c["external_chat_id"]
     _mark_owner_answered(c)
-    meta = {"tu_javis": True, "sent_file": {"p": str(dest), "name": name, "size": len(data)}}
+    meta = {"tu_javis": True, "sent_file": {"p": str(dest), "name": name, "size": size}}
     if via:
         meta["via"] = via
     r = conversations.ghi_su_kien({
@@ -896,7 +906,8 @@ def register(app, deps: ConversationsDeps):
             asyncio.create_task(_fill_post_card(dict(d)))
         elif not moi and not before and _ad_card_due(d):
             asyncio.create_task(_fill_ad_card(dict(d)))
-        msgs = conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)
+        msgs = [conversations.inbox_message(m) for m in
+                conversations.tin_nhan(conv_id, limit=limit, before_id=before, after_id=after)]
         d["bot_name"] = _ten_bot(str(d.get("bot_id") or ""))
         bot_id = str(d.get("bot_id") or "")
         # The agent's own icon, so its messages carry it (owner, 2026-11-22). A message keeps the icon it was sent with
@@ -1087,6 +1098,44 @@ def register(app, deps: ConversationsDeps):
             return _404()
         r = await ca.profile(c)
         return r if r.get("ok") else JSONResponse(r, status_code=400)
+
+    @router.post("/conversations/{conv_id}/send-images")
+    async def conversations_send_images(conv_id: int, files: list[UploadFile] = File(...)):
+        """Only Page DMs. A fallback tells the composer that no album reached the recipient."""
+        import uuid
+        c = conversations.chi_tiet(conv_id)
+        if not c:
+            return _404()
+        chat = str(c.get("external_chat_id") or "")
+        names = [_safe_name(f.filename or "") for f in files]
+        if (c.get("channel") != "messenger" or not chat or ":" in chat or c.get("chat_type") != "private"
+                or not 2 <= len(files) <= 30 or any(not is_image_name(n) or file_refusal(c, n) for n in names)):
+            return JSONResponse({"ok": False, "error": localefmt.chu(
+                "Chọn từ 2 đến 30 ảnh cho tin riêng Messenger.", "Choose 2 to 30 photos for a Messenger DM.")}, status_code=400)
+        staged = []
+        sent = False
+        try:
+            for f, name in zip(files, names):
+                data = await f.read(MAX_SENT_FILE + 1)
+                if not data or len(data) > MAX_SENT_FILE:
+                    return JSONResponse({"ok": False, "error": localefmt.chu(
+                        "Ảnh rỗng hoặc lớn hơn 25 MB.", "Image is empty or larger than 25 MB.")}, status_code=400)
+                dest = _sent_dir(conv_id) / f"{uuid.uuid4().hex}_{name}"
+                staged.append((dest, name, len(data)))
+                await run_in_threadpool(_store_sent_file, dest, data)
+            result = await channels.module("messenger").send_images(_send_account(c), chat, [x[0] for x in staged])
+            if result.get("fallback"):
+                return {"fallback": True}
+            if not result.get("ok"):
+                return JSONResponse(result, status_code=400)
+            sent = True
+            for dest, name, size in staged:
+                _record_sent_file(c, dest, name, size)
+            return {"ok": True}
+        finally:
+            if not sent:
+                for dest, _, _ in staged:
+                    await run_in_threadpool(dest.unlink, True)
 
     @router.post("/conversations/{conv_id}/send-file")
     async def conversations_send_file(conv_id: int, file: UploadFile = File(...), text: str = Form("")):

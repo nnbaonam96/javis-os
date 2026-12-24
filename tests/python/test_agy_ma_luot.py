@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 os.environ["JAVIS_STATE_DIR"] = tempfile.mkdtemp(prefix="javis-agyluot-")
+os.environ["BRAINS_DIR"] = tempfile.mkdtemp(prefix="javis-agyluot-brains-")
 
 import antigravity_cli as agy   # noqa: E402
 import turn_context   # noqa: E402
@@ -32,11 +33,17 @@ def check(name, cond, them=""):
 AGY_GIA = r"""
 import json, os, sys, time
 h = os.environ["HOME"]
+def readable(p):
+    try:
+        return bool(open(p).read())
+    except OSError:
+        return False
 token = h + "/.gemini/antigravity-cli/antigravity-oauth-token"
 with open(sys.argv[1], "w") as f:
     json.dump({"home": h, "cfg": json.load(open(h + "/.gemini/config/mcp_config.json")),
                "token": open(token).read(),
                "duong_cu": os.path.exists(h + "/.gemini/antigravity-cli/mcp_config.json"),
+               "other_brain": readable(sys.argv[4]) if len(sys.argv) > 4 else None,
                "khac": os.path.exists(h + "/.config/app.txt")}, f)
 time.sleep(float(sys.argv[2]))
 if sys.argv[3] == "1":
@@ -61,11 +68,11 @@ def dung_home(goc: Path, co_hub=True):
     (g / "antigravity-cli" / "mcp_config.json").write_text(cfg)
 
 
-def cli_gia(cwd, dump, ngu=0.0, doi_token="0"):
+def cli_gia(cwd, dump, ngu=0.0, doi_token="0", probe=()):
     c = agy.AntigravityCLI(cwd=str(cwd), tag="chat:maluot")
     c.cli_path = sys.executable
     c.timeout = 20
-    c._build_args = lambda *a, **kw: [sys.executable, "-c", AGY_GIA, str(dump), str(ngu), doi_token]
+    c._build_args = lambda *a, **kw: [sys.executable, "-c", AGY_GIA, str(dump), str(ngu), doi_token, *probe]
     c._chon_duong = lambda full: "argv"
     return c
 
@@ -147,6 +154,26 @@ def main():
         with patch.object(agy.os, "symlink", side_effect=OSError("cam")):
             check("lỗi symlink về None", asyncio.run(tao_trong_luot(chu)) is None)
         check("lỗi symlink không để rác", not list(agy._turn_home_root().glob("luot-*")))
+
+        # 4b. A coworker behind the brain wall (upstream 0.791.0) still gets its turn HOME and key, and the closed
+        # brain stays closed. The turn HOME is made in the state folder, which the wall walks when agy starts.
+        import brain_wall
+        own, other = (Path(os.environ["BRAINS_DIR"]) / n for n in ("Own", "Other"))
+        for b in (own, other):
+            b.mkdir()
+            (b / "x.md").write_text("private")
+        coworker = dict(turn_context.make("dashboard", chat_id="s2", la_chu=True), brain=f"path:{own}", coworker="lan")
+        if brain_wall.available():
+            d5 = goc / "d5.json"
+            # The whole test lives under /tmp, which `_reachable` would call "on the way"; nothing here is made in /tmp itself.
+            with patch.object(brain_wall, "_reachable", lambda *a: True):
+                v = asyncio.run(mot_luot(cli_gia(own, d5, doi_token="1", probe=(str(other / "x.md"),)), coworker, d5))
+            check("behind the wall: own turn HOME", v["home"] != str(goc))
+            check("behind the wall: the key names the coworker's turn", (v["luot"] or {}).get("coworker") == "lan", v["luot"])
+            check("behind the wall: the other brain is closed", v["other_brain"] is False)
+            check("behind the wall: turn HOME removed", not Path(v["home"]).exists())
+        else:
+            print("skip - no Landlock on this machine")
 
     # 5. Hub tắt: không có entry `javis` thì không tạo gì.
     goc2 = Path(tempfile.mkdtemp(prefix="agyluot-home2-"))

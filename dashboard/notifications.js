@@ -231,6 +231,34 @@
       if (window.JavisNapCham) window.JavisNapCham.goi("packs", moStore); else moStore();
       return;
     }
+    // 2026-12-21: "Javis Business is out" (server/locked_slots.py) opens the locked item's page, now in its Upgrade
+    // state; once the pack is installed that page hands over to the plugin's own.
+    var mLock = /^locked:([a-z][a-z0-9_]{0,31})$/.exec(String(item.channel || ""));
+    if (mLock && window.Alpine) {
+      closePanel();
+      try { Alpine.store("nav").go("lock:" + mLock[1]); } catch (e) {}
+      return;
+    }
+    // 2026-12-22: a plugin's notice for the owner (ctx.notify_owner) opens that plugin's page, at the part it names.
+    var mExt = /^ext:\/ext\/([a-z0-9][a-z0-9._-]{0,63})\/[^\s#]*(#[^\s]{0,300})?$/.exec(String(item.channel || ""));
+    if (mExt && window.Alpine) {
+      closePanel();
+      window.JavisExtHash = { id: "ext:" + mExt[1], hash: mExt[2] || "" };
+      try { Alpine.store("nav").go("ext:" + mExt[1]); } catch (e) {}
+      return;
+    }
+    // 2026-12-22: a notice about a channel handed to this account opens that chat in its own inbox (member-inbox.js).
+    var mMine = /^me-inbox:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
+    if (mMine && window.Alpine) {
+      closePanel();
+      var want = +mMine[1];
+      var nap = window.JavisNapCham;
+      var open = function () { if (window.JavisMemberInbox) window.JavisMemberInbox.openId(want); };
+      if (window.JavisMemberInbox) open();
+      else if (nap && nap.goi) { try { Promise.resolve(nap.goi("memberinbox", open)).catch(function () {}); } catch (e) {} }
+      try { Alpine.store("nav").go("conversations"); } catch (e) {}
+      return;
+    }
     // #1864: a bot's "needs a human" opens that customer chat.
     var mChat = /^chatbot-chat:([1-9][0-9]{0,11})$/.exec(String(item.channel || ""));
     if (mChat && window.JavisOpenConv) { closePanel(); window.JavisOpenConv(+mChat[1]); return; }
@@ -364,6 +392,9 @@
   // there is one; else the text without the title it starts with. A card used to print the title twice when the text
   // was a single sentence.
   function dongPhu(item) {
+    var delivery = (item.delivery || {}).external;
+    if (delivery === "pending") return window.t("noti.delivery_pending");
+    if (delivery === "failed" || delivery === "unconfirmed") return window.t("noti.delivery_failed");
     // Owner, 19/11/2026: "headline and content the same: one line, not two". Compared without punctuation, marks,
     // spaces or case, so "- **Em kiểm tra ...**" under "Em kiểm tra ..." also counts as the same line.
     function gon(s) { return plainLinks(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""); }

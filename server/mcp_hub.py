@@ -28,7 +28,11 @@ from urllib.parse import quote, unquote
 from fastapi.responses import JSONResponse, Response
 
 import access
+import account_agents
+import account_inbox
+import bot_paths
 import brain_scope
+import brain_wall
 import chatbot_doc_tools
 import coding_files
 import default_brain
@@ -260,7 +264,30 @@ OWNER_ONLY_TOOLS = frozenset({"javis_reply_policy", "javis_reply_policy_tune", "
                               "inbox_find", "inbox_reply",
                               # 2026-11-05 audit: adds an MCP server to the store EVERY brain shares and dials it
                               # at once. A customer must never plant a server in the owner's tool list.
-                              "javis_add_mcp"})
+                              "javis_add_mcp",
+                              # 2026-12-21: lists and reads workflow runs (their steps and outputs). A stranger
+                              # chatting with a bot must never read the owner's runs. Accounts were already refused.
+                              "javis_workflow",
+                              # 2026-12-23: queues work in the owner's chats with a repo, reruns CI and merges a PR over
+                              # open review findings. Not a customer's call (plugin javis-github).
+                              "javis_github",
+                              # 2026-12-22: lists the windows open on the owner's computer, opens apps, files and
+                              # addresses on it. Not a customer's call (plugin desktop-apps).
+                              "javis_app_list", "javis_app_open", "javis_app_close"})
+
+# C6 (2026-12-20): of OWNER_ONLY_TOOLS, the ones an account that is not the owner may still get in its own turn: the
+# customer inbox tools, scoped per call to the channel accounts its permission provider granted (account_inbox.py).
+# A customer bot never gets them.
+ACCOUNT_OPEN_TOOLS = account_inbox.TOOLS
+
+
+def hidden_tools(account: str = "") -> frozenset:
+    """The owner-only tools to take out of a list: all of OWNER_ONLY_TOOLS for a customer bot (no account), all but
+    ACCOUNT_OPEN_TOOLS for the turn of an account that is not the owner (`identity.turn_account`). A turn stamped with
+    nobody gets nothing more than a bot."""
+    if account and account != identity.NO_ACCOUNT:
+        return OWNER_ONLY_TOOLS - ACCOUNT_OPEN_TOOLS - account_agents.TOOLS
+    return OWNER_ONLY_TOOLS
 
 
 # ============================================================
@@ -982,6 +1009,21 @@ def _main_brain_path(vault_root, p, for_bot=False):
         return None
 
 
+def _other_brain_path(vault_root, p, for_bot=False):
+    """A path in another brain that this turn may READ, resolved: the main brain of a sub brain (`_main_brain_path`), or a
+    brain the owner opened to the others (brain_wall.py), for the owner's side only. None everywhere else."""
+    main = _main_brain_path(vault_root, p, for_bot)
+    raw = str(p or "").strip()
+    if main is not None or not vault_root or not raw or for_bot or not _owner_side_turn():
+        return main
+    try:
+        q = Path(raw) if Path(raw).is_absolute() else Path(vault_root) / raw
+        root = brain_wall.shared_root(vault_root, q)
+        return None if root is None else _trong_goc(root, q.resolve().relative_to(root))
+    except (OSError, ValueError):
+        return None
+
+
 def _ten_goc(workspace_root):
     """Danh sách gốc làm việc viết thành chữ cho câu báo lỗi. Rỗng nếu không có gốc nào."""
     return ", ".join(str(g) for g in _goc_lam_viec(workspace_root))
@@ -1068,15 +1110,28 @@ def _own_upload(path) -> bool:
 
 
 def owner_upload(path) -> bool:
-    """`_own_upload`, and only on the owner's own turn (dashboard, the owner's Telegram): a tool that is not built per
-    chat (a plugin such as javis_describe_image) asks here before it opens a file of the chat upload area. A customer
-    bot's turn, a background job and a call with no turn behind it get False, as `_safe_read_path` without
-    `cho_phep_staging` does (2026-12-16)."""
+    """`_own_upload`, and only on the owner's own turn (dashboard, the owner's Telegram) or in a CLI engine that works for
+    the owner (`_OWNER_UPLOADS`): a tool that is not built per chat (a plugin such as javis_describe_image) asks here
+    before it opens a file of the chat upload area. A customer bot's turn gets False, as does any other call without the
+    owner's turn (2026-12-16)."""
     try:
         turn = turn_context.current() or {}
     except Exception:  # noqa: BLE001
         return False
-    return bool(turn.get("la_chu")) and not _hub_account() and _own_upload(path)
+    return (bool(turn.get("la_chu")) or _OWNER_UPLOADS.get()) and not _hub_account() and _own_upload(path)
+
+
+# 2026-12-23: a CLI engine below Full access works on files through the hub, so a file the owner attached (a chat, or a
+# job that names it by its full path) has to open there too. Set per request by `handle_http`, for the owner's side only.
+_OWNER_UPLOADS = contextvars.ContextVar("javis_hub_owner_uploads", default=False)
+
+
+def _uploads_open_for(for_bot, turn_key, bound) -> bool:
+    if turn_key and not isinstance(bound, dict):
+        return False                 # a turn that has ended opens nothing
+    if not _owner_side_turn():
+        return False
+    return not for_bot or not _customer_turn(for_bot)
 
 
 def _safe_read_path(vault_root, p, cho_phep_staging=False, workspace_root=None):
@@ -1253,8 +1308,7 @@ _ACCOUNT_READ_ONLY = frozenset({"memory", "skills", "agents", "workflows", ".age
 # Instruction files a coding engine loads from its working folder or a folder above it, at any depth: Claude Code reads
 # CLAUDE.md and CLAUDE.local.md, Codex AGENTS.md and AGENTS.override.md, Antigravity GEMINI.md, Grok GROK.md. The owner's
 # own chat runs in the brain with a shell, so an account never writes any of them (2026-12-15).
-_ACCOUNT_INSTRUCTION_FILES = frozenset({"claude.md", "claude.local.md", "agents.md", "agents.override.md", "gemini.md",
-                                        "grok.md"})
+_ACCOUNT_INSTRUCTION_FILES = bot_paths.INSTRUCTION_FILES
 
 
 # Folders of a brain that hold the owner's own traffic rather than the brain's shared knowledge (2026-12-17): the owner's
@@ -1369,6 +1423,20 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
     # (access.brain_writable), asked by the brain's name the chat stamped on the turn (member_chat.brain_name), at
     # every write so a grant taken back holds at once. A turn with no such name writes nothing.
     brain = str((turn_context.current() or {}).get("brain_name") or "")
+    # 2026-12-22: an agent or a workflow file (`agents/<slug>.md`, `workflows/<slug>.md`, flat) is asked as the agent
+    # question "edit" instead (account_agents.py): shared brains stay read-only to accounts otherwise.
+    agent_rel = _rel_trong_goc(p, vault_root, None)
+    if (agent_rel is not None and account_agents.item_of_rel(agent_rel)[0]
+            and Path(str(agent_rel)).name.casefold() not in _ACCOUNT_INSTRUCTION_FILES):
+        stamped = str((turn_context.current() or {}).get("brain") or "")
+        try:
+            same = bool(stamped) and Path(stamped).resolve() == Path(vault_root).resolve()
+        except Exception:  # noqa: BLE001
+            same = False
+        if not same:
+            return ("ERROR: this account may write only in the brain its chat is in. "
+                    "Put the content in your answer instead.")
+        return account_agents.write_refusal(who, agent_rel, brain, vault_root) or ""
     if not (brain and access.brain_writable(who, brain)):
         return ("ERROR: this brain is read-only for this account: it may read the brain's files but not write them. "
                 "Put the content in your answer instead. The owner can give this account a brain it may write in.")
@@ -1396,6 +1464,61 @@ def _account_write_refusal(p, vault_root, workspace_root) -> str:
             "drafts/), or put the content in your answer.")
 
 
+def _account_item_path(p, vault_root):
+    """For an account's turn writing an agent or workflow file that `_account_write_refusal` let through: the draft
+    it lands on, outside the brain (account_agents.draft_for_write). None for every other write."""
+    who = _hub_account()
+    if not who:
+        return None
+    rel = _rel_trong_goc(p, vault_root, None)
+    if rel is None or Path(str(rel)).name.casefold() in _ACCOUNT_INSTRUCTION_FILES:
+        return None
+    brain = str((turn_context.current() or {}).get("brain_name") or "")
+    return account_agents.draft_for_write(who, rel, brain, vault_root)
+
+
+def _account_item_read(p, vault_root):
+    """For an account's turn reading an agent or workflow file: its own draft when it has one, else None."""
+    who = _hub_account()
+    if not who:
+        return None
+    rel = _rel_trong_goc(p, vault_root, None)
+    if rel is None:
+        return None
+    try:
+        return account_agents.read_path(who, rel, vault_root)
+    except Exception:  # noqa: BLE001 - the brain's file is read as usual
+        return None
+
+
+# The owner's discussion with an assistant in the inbox borrows a bot's tool list. An engine that carries the turn says so
+# through the turn (`la_chu`); Grok Build and Antigravity's one-shot process carry none, so their hub entry says it with
+# this header, next to X-Javis-Bot. A customer bot's entry never has it.
+DISCUSSION_HEADER = "X-Javis-Owner-Discussion"
+_OWNER_DISCUSSION = contextvars.ContextVar("javis_hub_owner_discussion", default=False)
+
+
+def _customer_turn(for_bot) -> bool:
+    """A tool call of a customer bot: the bot's tool list (`for_bot`), no account behind it, and not the owner's own
+    discussion with an assistant in the inbox (above). A bot's list with nothing known behind it counts as a
+    customer's."""
+    if not for_bot or _hub_account() or _OWNER_DISCUSSION.get():
+        return False
+    try:
+        turn = turn_context.current()
+    except Exception:  # noqa: BLE001
+        return True
+    return not (isinstance(turn, dict) and turn.get("la_chu"))
+
+
+def _bot_read_refusal(p, vault_root, for_bot) -> str:
+    """For a customer bot's turn (2026-12-22): a refusal when `p` is closed to it (`bot_paths.closed_now`: the brain's
+    operating folders, what other customers sent, documents of other chats). "" for every other turn."""
+    if _customer_turn(for_bot) and p is not None and bot_paths.closed_now(p, vault_root):
+        return bot_paths.REFUSAL
+    return ""
+
+
 def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     """Refusal text when a run below Full access, or any customer bot, writes a file that runs or configures code.
 
@@ -1406,6 +1529,9 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     owner's own chat already has a shell). A gated Team step keeps its approval path below, so it is not refused here.
     """
     refused = _account_write_refusal(p, vault_root, workspace_root)
+    if not refused and vault_root:
+        why = brain_wall.own_file_refusal(vault_root, p)
+        refused = "ERROR: " + why if why else ""
     if refused:
         return refused
     if mode == team_gate.HUB_MODE:
@@ -1414,6 +1540,10 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
     if not (duoi_full or for_bot):
         return ""
     rel = _rel_trong_goc(p, vault_root, workspace_root)
+    # 2026-12-22: what a customer makes a bot write must not become a fact, a skill or a role that later turns load.
+    if for_bot and not _hub_account() and (rel is None or bot_paths.write_closed_rel(rel, bot_paths.turn_chat()[0])
+                                           or bot_paths.closed_now(p, vault_root)):
+        return bot_paths.WRITE_REFUSAL
     if rel is not None and not team_gate.protected_rel(rel):
         return ""
     ai = "chatbot trả lời khách" if for_bot else f"việc chạy ở mức '{mode}' (dưới Toàn quyền)"
@@ -1421,6 +1551,35 @@ def _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot=False) -> str:
             ".javis), .git, .claude và cấu hình engine là nơi CHỨA MÃ CHẠY hoặc việc chạy toàn quyền, nên chỉ chủ ở mức "
             "Toàn quyền mới ghi được. Đây là rào bảo mật, không phải lỗi ổ đĩa. Ghi nội dung vào chỗ khác (ví dụ "
             "drafts/) hoặc đưa nội dung vào câu trả lời để chủ tự xem.")
+
+
+_EN_TOOL_DESCRIPTIONS = {
+    "javis_connections": (
+        "List connected data sources, MCP accounts, default accounts, permissions, availability and tools hidden "
+        "by permissions (tool_bi_an_do_quyen). Connections are shared across brains. For source=claude_account "
+        "use the native mcp__ tools directly. Check here before reporting a missing capability."),
+    "javis_read_file": (
+        "Read a vault-relative file or an absolute attachment path. Extract text from PDF, Word or Excel "
+        "(all sheets, formula values and errors). Read long files in numbered chunks with offset and limit."),
+    "javis_list_dir": "List vault files and folders. Leave path blank for the vault root.",
+    "javis_write_file": "Create or overwrite a note, report or draft in the vault. No external actions.",
+    "javis_edit_file": (
+        "Edit an existing file. Copy a unique old_string verbatim and supply new_string. Prefer this for small "
+        "edits. Set replace_all=true for every match. Returns a diff."),
+    "javis_search_files": (
+        "Search content by regex or files by glob or partial name. Path defaults to the workspace or brain root. "
+        "Use file_glob to filter and context for surrounding lines."),
+    "javis_web_search": "Search current web results with titles, URLs and excerpts. Use javis_web_fetch to read more.",
+    "javis_web_fetch": "Read a web page or PDF as Markdown. Continue with offset. Use javis_login for protected pages.",
+    "javis_run_command": (
+        "Run one command for tests, lint or read-only Git in this workspace. No shell syntax, use separate calls. "
+        "Returns exit code and trimmed output."),
+    "javis_terminal": (
+        "Run bash in the workspace with persistent directory and exports. Use background=true for servers and "
+        "monitor with javis_process. Timeout defaults to 180 seconds, over 600 runs in background. workdir is "
+        "per command. Javis takes a recovery snapshot before changes."),
+    "javis_process": "Manage javis_terminal jobs: list, poll, log (offset/limit, last 200 lines), wait (up to 600s), kill.",
+}
 
 
 def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang="", staging=False,
@@ -1439,6 +1598,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
     coding_ctx_cua_phien: `CodingToolContext` của phiên. Có nó VÀ có workspace_root thì hub
     cấp thêm `javis_run_command`. Thiếu một trong hai thì tool đó không tồn tại - phiên chat
     thường không được thấy tool chạy lệnh."""
+    import lang_registry
     tools, route = [], {}
     # Phiên Coding nào đang dùng nhóm tool này (0.256.0). Rỗng ở chat thường. Dùng cho sổ "đã
     # đọc" (chặn ghi đè file chưa đọc) và mốc khôi phục trước thao tác thay đổi.
@@ -1489,6 +1649,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             pass
 
     def add(name, description, props, required, call, effect="read"):
+        if name in _EN_TOOL_DESCRIPTIONS:
+            description = lang_registry.chon_ban_dich(lang or lang_registry.MAC_DINH, {
+                "vi": description, "en": _EN_TOOL_DESCRIPTIONS[name]})
         tools.append({"fn": name, "server": "javis", "name": name, "description": description,
                       "schema": {"type": "object", "properties": props, "required": required}})
         route[name] = {
@@ -1520,10 +1683,11 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         if closed:
             return closed
         try:
-            p = _safe_read_path(vault_root, rel, cho_phep_staging=staging,
+            named = _OWNER_UPLOADS.get() and _own_upload(str(rel or "").strip())      # the upload's own full path
+            p = _safe_read_path(vault_root, rel, cho_phep_staging=staging or named,
                                 workspace_root=workspace_root)
         except ValueError:
-            p = _main_brain_path(vault_root, rel, for_bot)
+            p = _other_brain_path(vault_root, rel, for_bot)
         if p is None:
             # Nói THẲNG đây là ranh giới brain, kèm việc-cần-làm. Bản cũ để ValueError rơi ra
             # nguyên văn "nằm ngoài vault", model đọc xong tự dựng một lời khuyên sai (bảo
@@ -1538,9 +1702,10 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
                     f"được. Javis khoá tool file trong brain để một lượt chat không đọc lung "
                     f"tung trên máy. Đọc được: đường dẫn tương đối trong brain, và file người "
                     f"dùng vừa đính kèm vào khung chat.")
-        refused = _account_read_refusal(p, vault_root, checked=True)
+        refused = _account_read_refusal(p, vault_root, checked=True) or _bot_read_refusal(p, vault_root, for_bot)
         if refused:
             return refused
+        p = await asyncio.to_thread(_account_item_read, p, vault_root) or p   # an account reads its own draft
         if not p.is_file():
             return f"ERROR: không có file '{rel}'"
         # Security (2026-11-10): the secret tripwire of the shell and of Claude Code's own tools also covers this tool.
@@ -1579,10 +1744,10 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             p = _safe_path(vault_root, (args or {}).get("path") or ".",
                            workspace_root=workspace_root)
         except ValueError:
-            p = _main_brain_path(vault_root, (args or {}).get("path"), for_bot)
+            p = _other_brain_path(vault_root, (args or {}).get("path"), for_bot)
             if p is None:
                 raise
-        refused = _account_read_refusal(p, vault_root, checked=True)
+        refused = _account_read_refusal(p, vault_root, checked=True) or _bot_read_refusal(p, vault_root, for_bot)
         if refused:
             return refused
         if not p.is_dir():
@@ -1636,6 +1801,14 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         loi_bao_ve = _ghi_vung_bao_ve(p, vault_root, workspace_root, mode, for_bot)
         if loi_bao_ve:
             return None, loi_bao_ve
+        # 2026-12-22: an account's agent or workflow file is written as its draft, outside the brain, until the owner
+        # approves it (account_agents.py): no owner-side path ever reads it before that.
+        try:
+            draft = await asyncio.to_thread(_account_item_path, p, vault_root)
+        except OSError as e:
+            return None, f"ERROR: the draft cannot be written ({type(e).__name__}). Try again later."
+        if draft is not None:
+            return draft, ""
         if mode == team_gate.HUB_MODE:
             # 0.207.0 review: a gated Team step writes its deliverables, never files that run or configure code
             # (plugins/, .claude/, Javis/ loops and reminders...). Those go through the owner's approval like any action.
@@ -1672,6 +1845,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             canh_bao = _moc_truoc(p, f"ghi {(args or {}).get('path')}")
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(noi_dung, encoding="utf-8")
+        account_agents.wrote(p)          # an account's draft: its author and a log line, after the write only
         if _sid_coding and _trong_lam_viec(p):
             coding_files.ghi_nhan_ghi(_sid_coding, p)
             _da_doi(p)
@@ -1690,7 +1864,9 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             bool(args.get("replace_all")), _sid_coding if _trong_lam_viec(p) else "", str(args.get("path") or p.name))
         if _sid_coding and _trong_lam_viec(p) and not ra.startswith("ERROR"):
             _da_doi(p)
-        return ra + (f"\n{canh_bao}" if canh_bao else "")
+        if not ra.startswith("ERROR"):
+            account_agents.wrote(p)
+        return hide_hub_token(ra + (f"\n{canh_bao}" if canh_bao else ""))
 
     async def _search(args):
         args = args or {}
@@ -1702,7 +1878,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
         try:
             dich = _safe_path(vault_root, raw, workspace_root=workspace_root) if raw else Path(goc)
         except ValueError:
-            dich = _main_brain_path(vault_root, raw, for_bot)
+            dich = _other_brain_path(vault_root, raw, for_bot)
         if dich is None:
             return (f"ERROR: '{raw}' nằm ngoài nơi tool này được phép tìm"
                     + (f" (bộ não và thư mục làm việc: {_ten_goc(workspace_root)})." if workspace_root else
@@ -1720,10 +1896,19 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
 
             def skip(f, _roots=roots):
                 return _private_in(f, _roots)
-        return await asyncio.to_thread(
+        elif _customer_turn(for_bot):
+            # The same for a customer bot, with its own list of closed folders. The chat is read here: the walk runs on
+            # a worker thread.
+            chat, scopes = bot_paths.turn_chat()
+
+            def skip(f, _chat=chat, _scopes=scopes):
+                return bot_paths.skip_in_walk(f, vault_root, _chat, _scopes)
+            if skip(dich):
+                return bot_paths.REFUSAL
+        return hide_hub_token(await asyncio.to_thread(
             coding_files.tim, dich, str(args.get("pattern") or ""), str(args.get("target") or "content"),
             str(args.get("file_glob") or ""), args.get("limit") or coding_files.TIM_MAC_DINH,
-            args.get("offset") or 0, args.get("context") or 0, Path(hien_thi), skip is None, skip)
+            args.get("offset") or 0, args.get("context") or 0, Path(hien_thi), skip is None, skip))
 
     def _skill_base_line(root, asset):
         """0.370.0: a skill that ships its own files (scripts/, references/, rules/...) names them relative to its
@@ -1863,7 +2048,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
 
     add("javis_web_search", "Tìm trên web (tin mới, giá cả, tài liệu, bất cứ thứ gì cần thông tin hiện tại). "
         "Trả danh sách tiêu đề, địa chỉ, đoạn trích; đọc kỹ trang nào thì gọi javis_web_fetch.",
-        {"query": {"type": "string"}, "limit": {"type": "integer", "description": "số kết quả, mặc định 5"}},
+        {"query": {"type": "string"}, "limit": {"type": "integer", "description": "Result count, default 5"}},
         ["query"], _web_search)
     add("javis_web_fetch", "Đọc một trang web hoặc file PDF theo url, trả nội dung dạng chữ (markdown). Trang "
         "dài thì gọi lại với offset để đọc tiếp. Trang cần đăng nhập thì dùng javis_login.",
@@ -1918,7 +2103,7 @@ def _builtin_tools(mode, vault_root, include_ambient=False, hidden=None, lang=""
             "KHÔNG qua shell: '&&', ';', '|', '$(...)' đều không có tác dụng, tách thành "
             "nhiều lời gọi. Trả về mã thoát rồi tới output đã cắt bớt.",
             {"command": {"type": "string"},
-             "cwd": {"type": "string", "description": "thư mục con, mặc định gốc thư mục làm việc"},
+             "cwd": {"type": "string", "description": "Subdirectory, default workspace root"},
              "timeout_s": {"type": "number"}},
             ["command"], _lenh, effect="full")
 
@@ -2852,10 +3037,33 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
         # An account that is not the owner gets no plugin tool yet: reminders, loops, team jobs and the like do not
         # record who made them, so their later runs would act with the owner's reach. The confined chat of such an
         # account opens the ones that are safe for it (plugins_host also refuses the call itself).
-        if include_plugins and not who:
+        # C6 (2026-12-20): the customer inbox tools, for an account that holds the inbox of at least one channel account
+        # (account_inbox.py). C7 (2026-12-20): the background tools (account_background.TOOLS), for an account whose
+        # provider grants background work. The plugins check again at every call.
+        account_tools = None
+        if include_plugins and who and who != identity.NO_ACCOUNT:
+            import account_background
+            account_tools = frozenset()
+            if await asyncio.to_thread(lambda: bool(account_inbox.levels(who))):
+                account_tools |= ACCOUNT_OPEN_TOOLS
+            if await asyncio.to_thread(account_background.may_create_any, who):
+                account_tools |= account_background.TOOLS
+            # 2026-12-22: the workflow runs tool, for an account that may use the workflows of the turn's brain.
+            if await asyncio.to_thread(account_agents.workflow_tool_open, who):
+                account_tools |= account_agents.TOOLS
+        if include_plugins and (not who or account_tools):
             p_tools, p_route = await asyncio.to_thread(plugins_host.plugin_tools, mode, vault_root)
             for t in p_tools:
                 fn = t["fn"]
+                if account_tools is not None and not (
+                        fn in account_tools and p_route[fn].get("source_id") in (
+                            f"{account_inbox.PLUGIN_SOURCE}:{account_inbox.PLUGIN_SLUG}"
+                            if fn in ACCOUNT_OPEN_TOOLS else None,
+                            f"{account_background.PLUGIN_SOURCE}:{account_background.TOOL_PLUGINS[fn]}"
+                            if fn in account_background.TOOLS else None,
+                            f"{account_agents.PLUGIN_SOURCE}:{account_agents.TOOL_PLUGIN}"
+                            if fn in account_agents.TOOLS else None)):
+                    continue
                 if fn in route:
                     print(f"[hub] plugin tool '{fn}' trùng tool đã có - bỏ qua", file=sys.stderr)
                     continue
@@ -2875,8 +3083,9 @@ async def _discover_all_cached(mode="full", vault_root=None, include_plugins=Tru
     # Owner-only tools leave a bot's list BEFORE the lazy tier, or `javis_run_tool` would still dispatch them. The
     # same goes for an account that is not the owner.
     if for_bot or who:
-        tools_spec = [t for t in tools_spec if t.get("fn") not in OWNER_ONLY_TOOLS]
-        for fn in OWNER_ONLY_TOOLS:
+        hide = hidden_tools(who)
+        tools_spec = [t for t in tools_spec if t.get("fn") not in hide]
+        for fn in hide:
             route.pop(fn, None)
 
     # Snapshot ĐẦY ĐỦ trước lazy cho Capability Registry Phase 2. Registry chỉ dùng metadata;
@@ -3024,6 +3233,8 @@ def invalidate_cache():
             # signed in again while its bot sends). The new credentials or the disabled state
             # apply right after.
             mcp_client.pool.invalidate(c["id"], defer_if_starting=True, defer_if_busy=True)
+            import npx_cache
+            npx_cache.start_reset(c["id"])    # the connection changed: its failed starts no longer count
     except Exception:
         pass
 
@@ -3490,6 +3701,10 @@ async def _handle_one(msg, mode, include_plugins=True, include_ambient=False, va
     return _rpc_error(mid, -32601, f"method không hỗ trợ: {method}")
 
 
+# The hub levels from lightest to fullest, for capping a turn's level (handle_http).
+_MODE_RANK = {"suggest": 0, "auto": 1, "full": 2}
+
+
 async def handle_http(request):
     """POST /hub/mcp - auth bằng Bearer hub_token (KHÔNG dùng session dashboard)."""
     auth = request.headers.get("authorization") or ""
@@ -3550,7 +3765,16 @@ async def handle_http(request):
     # ALWAYS bind, even to None: this request must never inherit a turn from whatever context
     # the server happens to run it in.
     turn_key = own_key or request.headers.get(turn_context.HEADER.lower())
-    tok = turn_context.bind(turn_context.resolve_key(turn_key))
+    bound = turn_context.resolve_key(turn_key)
+    # C7 (2026-12-20): a turn that names its own hub level (an account's background run at its item's level) is never
+    # served above it, whatever header its engine's config carries.
+    cap = str((bound or {}).get("hub_mode") or "") if isinstance(bound, dict) else ""
+    if cap in _MODE_RANK and _MODE_RANK.get(mode, 99) > _MODE_RANK[cap]:
+        mode = cap
+    tok = turn_context.bind(bound)
+    # Only where no turn is named: a turn says by itself whose it is, and one that has ended opens nothing.
+    talk_tok = _OWNER_DISCUSSION.set(not turn_key and (request.headers.get(DISCUSSION_HEADER.lower()) or "") == "1")
+    uploads_tok = _OWNER_UPLOADS.set(_uploads_open_for(for_bot, turn_key, bound))
     # The same key names this turn's record of repeated results (tool_result_reuse, CLI engines).
     reuse_tok = tool_result_reuse.HUB_TURN.set(tool_result_reuse.turn_id_for_key(turn_key))
     # CLI engines also load skills natively from `.claude/skills`; an improvement overlay served only
@@ -3564,6 +3788,8 @@ async def handle_http(request):
                                          **({"tool_allowlist": tool_allowlist} if tool_allowlist is not None else {}))
     finally:
         tool_result_reuse.HUB_TURN.reset(reuse_tok)
+        _OWNER_UPLOADS.reset(uploads_tok)
+        _OWNER_DISCUSSION.reset(talk_tok)
         turn_context.reset(tok)
 
 
@@ -3707,8 +3933,8 @@ def antigravity_config_path(mode="full", vault_root=None, bot=False):
 
     Hình dạng entry lấy từ `antigravity_cli.hub_entry` - KHÔNG viết tay `httpUrl` như bên Gemini.
 
-    `bot=True` (2026-12-13, Bàn với Agent) adds X-Javis-Bot: 1, as `claude_config_path(bot=True)` does, in a file of
-    its own (suffix `_bot`).
+    `bot=True` (2026-12-13, Bàn với Agent) adds X-Javis-Bot: 1, as `claude_config_path(bot=True)` does, plus
+    DISCUSSION_HEADER, in a file of its own (suffix `_bot`).
     """
     mode = (mode or "full").strip().lower()
     headers = {"Authorization": f"Bearer {hub_token()}", "X-Javis-Mode": mode,
@@ -3720,6 +3946,7 @@ def antigravity_config_path(mode="full", vault_root=None, bot=False):
         hau_to = "_" + hashlib.sha1(vault.encode("utf-8")).hexdigest()[:10]
     if bot:
         headers["X-Javis-Bot"] = "1"
+        headers[DISCUSSION_HEADER] = "1"
         hau_to += "_bot"
     try:
         import antigravity_cli
@@ -4105,7 +4332,7 @@ def _friendly_tool_error(err, conn_id=""):
         + (err or "").strip()[:200])
 
 
-async def validate_connection(conn_id):
+async def validate_connection(conn_id, *, api_test_path=None):
     """Gọi thử connection: đếm tool + (nếu catalog khai validate) lấy label tên shop.
     Trả {ok, label, tools, error}."""
     conn = next((c for c in mcp_store.resolved(enabled_only=False) if c["id"] == conn_id), None)
@@ -4148,6 +4375,8 @@ async def validate_connection(conn_id):
     spec = mcp_client._conn_spec(conn)
     try:
         spec["headers"].update(await mcp_client._oauth_headers(conn))
+        import npx_cache
+        npx_cache.start_reset(conn.get("id") or "")   # a person pressed Test: no wait left over from failed starts
         tools = await mcp_client.pool.list_tools(spec, fresh=True)   # the Test button reaches the server
     except Exception as e:
         if conn.get("connector_id") in ("composio", "zalo"):
@@ -4180,8 +4409,13 @@ async def validate_connection(conn_id):
                          + "). " + goi_y}
     label = ""
     val = (conn.get("connector") or {}).get("validate")
+    # The custom API tool returns HTTP errors as *data*. An owner-requested chat check
+    # must distinguish those from a successful GET without ever returning the response body.
+    check_http = api_test_path is not None and mcp_catalog.is_api_gateway(conn.get("connector"))
+    if check_http:
+        val = {"tool": "api_request", "args": {"method": "GET", "path": api_test_path}}
     listed = {str(t.get("name")) for t in tools or [] if isinstance(t, dict) and t.get("name")}
-    if val and val.get("tool") and listed and val["tool"] not in listed:
+    if not check_http and val and val.get("tool") and listed and val["tool"] not in listed:
         # The server renamed or dropped the tool the card checks with. Calling it would fail with "tool not found" and
         # blame the owner's key, and the Connect flow deletes a connection whose check fails: a good key could no
         # longer be added at all. The tool list answered, so connect, and say so in the log for the catalog fix.
@@ -4190,6 +4424,11 @@ async def validate_connection(conn_id):
         val = None
     if val and val.get("tool"):
         res = await mcp_client.pool.call_tool(spec, val["tool"], val.get("args") or {})
+        if check_http:
+            # http_api_mcp._render emits status first, even if _clip cuts a large body.
+            match = re.match(r'^\s*\{\s*"status"\s*:\s*([0-9]{3})\s*[,}]', str(res))
+            status = int(match[1]) if match else 0
+            return {"ok": 200 <= status < 300, "status": status, "tools": len(tools)}
         if str(res).startswith("ERROR:"):
             # `stage`: the server answered and the real call turned the key down, as opposed to not reaching the
             # server at all. connect_health.note_key_check keeps only this kind of failure on the status light.

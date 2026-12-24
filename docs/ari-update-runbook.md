@@ -30,6 +30,11 @@ Test/build đỏ thì không xuất image; VPS giữ bản đang chạy.
 - 17/12/2026: bản gốc 0.756 tới 0.758 (#2372) tự gom tin của một người trong nhóm Zalo, va với `ari_zalo_batching`; VPS dừng ở 0.755.0.
   Giữ cả hai. Riêng COO không dùng phần "bỏ câu đang soạn, gộp tin mới" (`ari_keeps_group_turns`): chữ "ok" nhắn lúc COO đang soạn
   không được tính là duyệt bản nháp chưa ai thấy. Móc tìm tin gọi bot dời vào đầu `nhan_dien_goi`, trả các chú thích về nguyên văn gốc.
+- 24/12/2026: bản gốc 0.791 dựng "bức tường giữa các bộ não" (`brain_wall.py`), va với HOME riêng của lượt trong
+  `antigravity_cli.py`. Giữ cả hai: gọi `brain_wall.command` trước, tạo HOME lượt sau, để tường lỗi thì không sót HOME mang mã.
+  Test chung nằm ở `test_agy_ma_luot.py` mục 4b (chỉ chạy trên Linux). Gộp xanh chưa đủ: tường còn chặn việc nền đọc hoặc ghi bộ
+  não khác, đọc `chatbot-logs` và `customer_conversations.sqlite3`. Nút "cho đọc chung" chỉ mở quyền đọc bộ não, không mở ghi, không
+  mở hai kho đó. Trước khi lên bản có tường, rà các lịch đang chạy; `JAVIS_BRAIN_WALL=off` giữ cách chạy cũ.
 - Không sửa chú thích của bản gốc: chú thích cũng gây xung đột. Giải thích của Ari viết cạnh hàm Ari.
 - Khi đặt móc mới: tránh danh sách gán `cfg["_..."]` và dòng `def classify`; chèn giữa hai dòng cũ lâu không đổi.
 - Issue đỏ nêu tên file xung đột và chỉ nhắc lại khi danh sách file đổi.

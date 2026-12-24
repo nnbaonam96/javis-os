@@ -447,9 +447,9 @@
     // đúng triệu chứng đó (2026-08-12): "trên bản update anh chưa thấy bản 28".
     const check = q("updVerCheck");
     if (check) check.onclick = async () => {
-      // Dọn cache trang RỒI mới lấy lại trang 0 kèm refresh=1 (ép server bỏ cả bản GitHub nó
-      // đang giữ 10 phút). Phải đi TRƯỚC loadVersion, không thì loadChanges kịp nạp lại bản cũ
-      // vào cache và nút bấm bao nhiêu lần cũng ra y như cũ.
+      // Empty the page cache, THEN fetch page 0 with refresh=1, which makes the server ask the release address now
+      // (2026-12-22; before that a press within ten minutes of any earlier check asked nothing). This must come
+      // BEFORE loadVersion, or loadChanges puts the old page back in the cache and the button shows the same again.
       _clReset();
       try { await _clFetchPage(0, true); } catch (e) {}
       await loadVersion();
@@ -1065,6 +1065,40 @@
   // Interface languages for the two pickers (Settings and the rail): the languages the server speaks
   // plus dashboard-only dictionaries, a community `dashboard/i18n/xx.json` (German since 0.99.0).
 
+  // The daily install count (server/install_ping.py, decided 2026-12-14): a small switch at the very bottom of the
+  // General tab, next to the version. On by default; off sends nothing at all. The explanation sits behind a closed (i).
+  // Members never get here: their dashboard has no Settings page.
+  function appVersion() {
+    try { return JSON.parse(document.getElementById("javis-fresh").textContent).version || ""; } catch (e) { return ""; }
+  }
+  function installCountFoot(s) {
+    const on = s.install_ping !== false;
+    const ver = appVersion();
+    return `<div class="settings-foot" data-settings-section="general">
+      <div class="settings-foot-row">
+        <span class="settings-foot-lbl" id="setInstallCountLbl">${esc(t("settings.install_count"))}${infoBtn()}</span>
+        <button type="button" class="ic-sw" id="setInstallCount" role="switch" aria-checked="${on}"
+          aria-labelledby="setInstallCountLbl"><span class="ic-tr"><span class="ic-kn"></span></span></button>
+      </div>
+      ${infoBody(esc(t("settings.install_count_info")))}
+      ${ver ? `<div class="settings-foot-ver">Javis OS v${esc(ver)}</div>` : ""}
+    </div>`;
+  }
+  function wireInstallCount(el) {
+    const sw = el.querySelector("#setInstallCount");
+    if (!sw) return;
+    sw.onclick = async () => {
+      const next = sw.getAttribute("aria-checked") !== "true";
+      sw.disabled = true;
+      sw.setAttribute("aria-checked", String(next));
+      const r = await saveSetting("general", { install_ping: next });
+      sw.disabled = false;
+      if (r && r.ok) { K.setSettings(null); return; }
+      sw.setAttribute("aria-checked", String(!next));
+      toast((r && r.error) || t("settings.save_failed"), true);
+    };
+  }
+
   async function renderSettings(el, tab = "general") {
     const gen = K.renderGen();               // chốt token: nếu user đổi trang trong lúc await → bỏ render này
     parkQuickSet();                       // giữ #quickSet an toàn TRƯỚC khi ghi đè cviewBody
@@ -1081,11 +1115,9 @@
     const engine = mainProvider?.label || ({ "openrouter": "OpenRouter", "openai": "OpenAI API", "openai-oauth": "ChatGPT OAuth", "anthropic-cli": "Claude CLI" }[mainProviderId] || mainProviderId);
     const currentModel = model.main?.model || (mainProviderId === "openrouter" ? model.openrouter_model : model.claude_model) || t("common.default");
     const opt = (val, label, cur) => `<option value="${esc(val)}"${val === cur ? " selected" : ""}>${esc(label)}</option>`;
-    // Language here is the INTERFACE's only (owner, 2026-11-15): Javis replies in the language of whoever writes,
-    // like Claude or ChatGPT, so the "Javis replies in" picker is gone. A fixed reply language is said in the chat or
-    // written in the profile.
     const lc = s.locale || {};
-    const uiLang = (window.JavisI18n && JavisI18n.lang()) || "vi";
+    const uiLang = (window.JavisI18n && JavisI18n.lang()) || "en";
+    let outputLanguage = lc.output_language || "interface";
     // Timezone (0.443.0): what "today", "yesterday", reminders and report periods mean for Javis. Lives with the language
     // pickers because both are "where and how I live", but it is saved separately (locale.tz), never inferred from language.
     const tzName = lc.tz || (s.locale_fmt && s.locale_fmt.tz) || "Asia/Ho_Chi_Minh";
@@ -1100,12 +1132,20 @@
             ${uiLangChoices(s).map(l => opt(l.ma, l.ten, uiLang)).join("")}
           </select>
         </div>
-        ${infoBody(`${esc(t("settings.ui_lang.hint"))}
-          <b>${esc(t("settings.ui_lang.beta"))}</b>`)}
+        ${infoBody(esc(t("settings.ui_lang.hint")))}
+        <div class="qs-field">
+          <label class="qs-lbl" for="vpOutputLanguage">${esc(t("settings.output.title"))}${infoBtn()}</label>
+          <select class="js-input" id="vpOutputLanguage">
+            ${opt("interface", t("settings.output.interface"), outputLanguage)}
+            ${opt("auto", t("settings.output.auto"), outputLanguage)}
+            ${(s.lang_list || []).map(l => opt(l.ma, l.ten, outputLanguage)).join("")}
+          </select>
+        </div>
+        ${infoBody(esc(t("settings.output.hint")))}
         <div class="qs-field">
           <label class="qs-lbl" for="vpTz">${esc(t("settings.tz.title"))}${infoBtn()}</label>
           <select class="js-input" id="vpTz">
-            ${window.JavisTz ? JavisTz.options(tzName) : opt(tzName, tzName, tzName)}
+            ${opt(tzName, tzName, tzName)}
           </select>
         </div>
         ${infoBody(esc(t("settings.tz.hint")))}
@@ -1173,6 +1213,8 @@
           </div>
         </div>
       </details>
+
+      ${installCountFoot(s)}
     </div>`;
     // Text size box: drawn by text-size-box.js (lazy group "textsize"), so start-up does not carry it.
     if (window.JavisNapCham) window.JavisNapCham.goi("textsize", () => window.JavisTextSizeBox.render(el.querySelector("#vpTextSizeBox")));
@@ -1191,6 +1233,7 @@
     if (tab === "general" && qs && !qs.dataset.generalReady && window.__javisRefreshExtras) {
       try { window.__javisRefreshExtras(); qs.dataset.generalReady = "true"; } catch (e) {}
     }
+    if (tab === "general" && window.JavisNapCham) window.JavisNapCham.cho("remote");
     const langHost = document.getElementById("replyLangHost");
     if (langHost) {
       langHost.innerHTML = `<div class="qs-block" id="vpThemeBox"></div>` + langHtml;
@@ -1201,10 +1244,32 @@
         if (tzNow && selTz && window.JavisTz) tzNow.textContent = t("tz.now_there").replace("{time}", JavisTz.nowIn(selTz.value));
       };
       showTzNow();
+      if (selTz && window.JavisTz && tab === "general") {
+        selTz.disabled = true;
+        const ready = JavisTz.prepare ? JavisTz.prepare() : Promise.resolve();
+        ready.then(() => {
+          if (!selTz.isConnected || gen !== K.renderGen()) return;
+          selTz.innerHTML = JavisTz.options(tzName);
+          selTz.disabled = false;
+        });
+      }
       if (selTz) selTz.onchange = async () => {
         const r = await saveSetting("locale", { tz: selTz.value });
         if (r && r.ok) { showTzNow(); toast(t("settings.tz.saved")); }
         else { selTz.value = tzName; showTzNow(); toast((r && r.error) || t("settings.save_failed"), true); }
+      };
+      const output = document.getElementById("vpOutputLanguage");
+      if (output) output.onchange = async () => {
+        const value = output.value;
+        output.disabled = true;
+        try {
+          const saved = await saveSetting("locale", { output_language: value });
+          if (!saved || !saved.ok) throw new Error();
+          outputLanguage = value;
+        } catch {
+          output.value = outputLanguage;
+          toast(t("settings.save_failed"), true);
+        } finally { output.disabled = false; }
       };
       const selUi = document.getElementById("vpUiLang");
       if (selUi) selUi.onchange = async () => {
@@ -1293,6 +1358,7 @@
       };
     };
     if (tab === "general") loadAutostart();
+    wireInstallCount(el);
   }
 
   window.JavisConsoleSettings = { renderSettingsPage, renderPetPage, renderUsage, renderLogs };
