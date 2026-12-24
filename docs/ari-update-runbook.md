@@ -34,7 +34,11 @@ Test/build đỏ thì không xuất image; VPS giữ bản đang chạy.
   `antigravity_cli.py`. Giữ cả hai: gọi `brain_wall.command` trước, tạo HOME lượt sau, để tường lỗi thì không sót HOME mang mã.
   Test chung nằm ở `test_agy_ma_luot.py` mục 4b (chỉ chạy trên Linux). Gộp xanh chưa đủ: tường còn chặn việc nền đọc hoặc ghi bộ
   não khác, đọc `chatbot-logs` và `customer_conversations.sqlite3`. Nút "cho đọc chung" chỉ mở quyền đọc bộ não, không mở ghi, không
-  mở hai kho đó. Trước khi lên bản có tường, rà các lịch đang chạy; `JAVIS_BRAIN_WALL=off` giữ cách chạy cũ.
+  mở hai kho đó. Giữ khóa mặc định của bản gốc. Trước khi push, sao lưu lịch và thử từng lịch với khóa bật.
+  Lịch 06:30 cần chạy trong CMA Public, gồm cả bước kiểm rò rỉ. Lịch thứ Sáu 16:00 cần tách phần ghi Public.
+  Kiểm cả skill và script gọi gián tiếp. inbox_find chỉ trả tối đa 100 tin gần nhất mỗi hội thoại, cần kiểm đủ kỳ.
+  Nếu thiếu nhật ký hoặc quyền đọc, báo thiếu nguồn và dừng phần phụ thuộc. Không tính dữ liệu thiếu thành 0.
+  Chỉ push khi các lịch đã đạt hoặc chủ shop đã duyệt tạm dừng các lịch bị chặn.
 - Không sửa chú thích của bản gốc: chú thích cũng gây xung đột. Giải thích của Ari viết cạnh hàm Ari.
 - Khi đặt móc mới: tránh danh sách gán `cfg["_..."]` và dòng `def classify`; chèn giữa hai dòng cũ lâu không đổi.
 - Issue đỏ nêu tên file xung đột và chỉ nhắc lại khi danh sách file đổi.
